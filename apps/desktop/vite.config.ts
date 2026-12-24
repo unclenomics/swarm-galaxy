@@ -6,6 +6,7 @@ import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
+import { galaxyBrandPlugins } from "../../scripts/lib/galaxy-brand.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
 const repoEnv = loadRepoEnv();
@@ -131,7 +132,7 @@ export default defineConfig({
       },
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
-      plugins: [rawAssets],
+      plugins: [rawAssets, ...galaxyBrandPlugins(import.meta.url, "gt-i18n")],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
@@ -154,6 +155,7 @@ export default defineConfig({
         "src/snapShot/RegionSnapShotWorker.ts",
         "src/snapShot/SnapShotAccessibilityWorker.ts",
       ],
+      plugins: galaxyBrandPlugins(import.meta.url, "gt-i18n"),
       clean: false,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),

@@ -44,8 +44,9 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
       return path.resolve(input.userDataDirectoryOverride);
     }
     const names = input.isDevelopment
-      ? { current: "t3code-dev", legacy: "T3 Code (Dev)" }
-      : { current: "t3code-v2", legacy: "T3 Code (Alpha)" };
+      ? { current: "swarm-galaxy-dev", legacy: "T3 Code (Dev)" }
+      : // The profile T3 Code uses now: its key opens the saved connections in the shared T3 home.
+        { current: "swarm-galaxy", legacy: "t3code-v2" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
