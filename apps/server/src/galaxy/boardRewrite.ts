@@ -11,8 +11,7 @@ const INLINE_DATA = /<script>window\.GALAXY_DATA = [\s\S]*?<\/script>/;
 export const rewriteBoardCode = (source: string, base: string) =>
   source.replace(CODE_URL, `$1${base}/`);
 
-export const rewriteBoardData = (json: string, base: string) =>
-  json.replace(DATA_URL, `$1${base}/`);
+const rewriteBoardData = (json: string, base: string) => json.replace(DATA_URL, `$1${base}/`);
 
 // Covers addresses the board assembles at run time, which no text rewrite can see.
 const runtimeShim = (base: string) => `<script>(() => {
