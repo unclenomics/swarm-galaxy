@@ -1,5 +1,15 @@
 /** Vite's proxy and the server's dev 404 handler must share prefixes to avoid index.html responses or redirect loops. */
-export const DEV_PROXIED_PATH_PREFIXES = ["/api", "/oauth", "/.well-known", "/ws", "/mcp"] as const;
+/** The Swarm Galaxy board, served through the environment's server. */
+export const GALAXY_BOARD_ROUTE_PREFIX = "/galaxy-board";
+
+export const DEV_PROXIED_PATH_PREFIXES = [
+  "/api",
+  "/oauth",
+  "/.well-known",
+  "/ws",
+  "/mcp",
+  GALAXY_BOARD_ROUTE_PREFIX,
+] as const;
 
 export const DESKTOP_FRONTEND_HEADER = "x-t3code-desktop-frontend";
 export const DESKTOP_FRONTEND_KEY = "x-t3code-frontend-key";
