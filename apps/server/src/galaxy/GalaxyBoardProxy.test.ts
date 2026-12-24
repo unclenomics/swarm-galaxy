@@ -25,6 +25,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { resolveBoardOrigin } from "./boardConfig.ts";
 import * as GalaxyBoardProxy from "./GalaxyBoardProxy.ts";
 
 const layerAuth = EnvironmentAuth.layer.pipe(
@@ -171,10 +172,8 @@ it.layer(layerAuth)("galaxy board proxy", (it) => {
     Effect.gen(function* () {
       const { send } = yield* makeFixture({ env: { SWARM_GALAXY_BOARD_URL: "off" } });
       expect((yield* send("/galaxy-board/")).status).toBe(404);
-      expect(GalaxyBoardProxy.resolveBoardOrigin("http://192.168.1.4:8766")).toBeUndefined();
-      expect(GalaxyBoardProxy.resolveBoardOrigin("http://localhost:9000/x")).toBe(
-        "http://localhost:9000",
-      );
+      expect(resolveBoardOrigin("http://192.168.1.4:8766")).toBeUndefined();
+      expect(resolveBoardOrigin("http://localhost:9000/x")).toBe("http://localhost:9000");
     }),
   );
 });

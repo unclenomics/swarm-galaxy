@@ -4,9 +4,7 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { GALAXY_BOARD_ROUTE_PREFIX } from "@t3tools/shared/devProxy";
-import { isLoopbackHost } from "@t3tools/shared/preview";
 import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -23,9 +21,9 @@ import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { galaxyBoardOrigin } from "./boardConfig.ts";
 import { boardRewriter } from "./boardRewrite.ts";
 
-const DEFAULT_BOARD_URL = "http://127.0.0.1:8766";
 const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
 // The board caps its own uploads at 24 MB.
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
@@ -58,13 +56,6 @@ const PRIVATE_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-re
 const BoardToken = Schema.fromJsonString(Schema.Struct({ sid: AuthSessionId, exp: Schema.Number }));
 const encodeBoardToken = Schema.encodeSync(BoardToken);
 const decodeBoardToken = Schema.decodeUnknownOption(BoardToken);
-
-/** The board has no sign-in, so it is only ever reached on this computer. */
-export const resolveBoardOrigin = (configured: string): string | undefined => {
-  if (!URL.canParse(configured)) return undefined;
-  const url = new URL(configured);
-  return url.protocol === "http:" && isLoopbackHost(url.hostname) ? url.origin : undefined;
-};
 
 const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
   board: string | undefined,
@@ -180,11 +171,9 @@ const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    const configured = yield* Config.String("SWARM_GALAXY_BOARD_URL").pipe(
-      Config.withDefault(DEFAULT_BOARD_URL),
-    );
+    const board = yield* galaxyBoardOrigin;
     const signer = yield* PayloadSigner.make("galaxy-board-signing-key");
-    const handler = handleBoardRequest(resolveBoardOrigin(configured), signer);
+    const handler = handleBoardRequest(board, signer);
     // The token is the wildcard part; keep it out of traces and request logs.
     const options = { redactedParams: ["*"] };
     return Layer.mergeAll(

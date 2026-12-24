@@ -83,12 +83,17 @@ export function GalaxyPage() {
   const connected = environments.filter((environment) =>
     connectedIds.includes(environment.environmentId),
   );
-  // The board runs on one computer; any connected environment can be asked for theirs.
+  // The board runs on one computer. Only servers that can serve theirs are offered; a stock T3
+  // server would answer the frame with the app itself.
+  const withBoard = connected.filter(
+    (entry) => entry.serverConfig?.environment.capabilities.galaxyBoard === true,
+  );
   const environment =
-    connected.find((entry) => entry.environmentId === view.environmentId) ??
-    connected.find((entry) => entry.environmentId === primaryEnvironmentId) ??
-    connected[0] ??
+    withBoard.find((entry) => entry.environmentId === view.environmentId) ??
+    withBoard.find((entry) => entry.environmentId === primaryEnvironmentId) ??
+    withBoard[0] ??
     null;
+  const stillLoading = connected.some((entry) => entry.serverConfig === null);
   const narrow = useMediaQuery({ max: COLLAPSE_CHAT_BELOW_PX });
   const chatOpen = view.chatOpen ?? !narrow;
   const [reloads, setReloads] = useState(0);
@@ -110,7 +115,7 @@ export function GalaxyPage() {
               <h1 className="truncate">{GALAXY_VIEW_NAME}</h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          {environment !== null && connected.length > 1 ? (
+          {environment !== null && withBoard.length > 1 ? (
             <Select
               value={environment.environmentId}
               onValueChange={(value) => {
@@ -125,7 +130,7 @@ export function GalaxyPage() {
                 <SelectValue>{environment.label}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                {connected.map((entry) => (
+                {withBoard.map((entry) => (
                   <SelectItem key={entry.environmentId} value={entry.environmentId}>
                     {entry.label}
                   </SelectItem>
@@ -161,11 +166,21 @@ export function GalaxyPage() {
         <div className="relative flex min-h-0 flex-1">
           <div className="min-h-0 min-w-0 flex-1">
             {environment === null ? (
-              <Empty className="size-full">
-                <EmptyHeader>
-                  <EmptyTitle>{gt`No environment connected`}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>
+              stillLoading ? (
+                <div className="flex size-full items-center justify-center">
+                  <Spinner />
+                </div>
+              ) : (
+                <Empty className="size-full">
+                  <EmptyHeader>
+                    <EmptyTitle>
+                      {connected.length === 0
+                        ? gt`No environment connected`
+                        : gt`No connected environment has a Galaxy board`}
+                    </EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              )
             ) : (
               <BoardFrame
                 key={`${environment.environmentId}:${reloads}`}
