@@ -18,7 +18,7 @@ How the T3 Code repository is laid out, what Swarm Galaxy changes in it, and how
 
 The workspace uses pnpm and [Vite+](https://viteplus.dev) (`vp`), with the Node version pinned in `package.json`. `vp pack` bundles the server and the desktop main process, Vite builds the web app, and `scripts/build-desktop-artifact.ts` stages the result and runs electron-builder.
 
-Upstream's release workflow runs on T3's own runners with T3's signing secrets, so the fork has its own [`galaxy-desktop.yml`](../../.github/workflows/galaxy-desktop.yml). Upstream workflows that need those runners or secrets are turned off in the fork's Actions settings.
+Upstream's release workflow runs on T3's own runners with T3's signing secrets, so the fork has its own [`galaxy-desktop.yml`](../../.github/workflows/galaxy-desktop.yml). Upstream's release and publish jobs only run in T3's own repository. Its pull request jobs that would wait for T3's runners are turned off in the fork's Actions settings.
 
 ## What the fork changes
 
@@ -56,4 +56,4 @@ Where conflicts are likely:
 - `apps/web/src/routeTree.gen.ts`: take either side; the build regenerates it.
 - Translation catalogs: merge, then run `vp run i18n:generate` and `vp run i18n:check`.
 
-A sync can add new upstream workflows, which arrive turned on. Turn off any that need T3's runners or secrets.
+A sync can add new upstream workflows, which arrive turned on. Turn off any that wait for runners this fork does not have.
