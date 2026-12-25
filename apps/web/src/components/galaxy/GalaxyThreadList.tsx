@@ -8,7 +8,6 @@ import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { Button } from "../ui/button";
 
 export type GalaxyThreadStatusKind = "running" | "waiting" | "error" | "idle";
 
@@ -144,6 +143,17 @@ export function filterAndSortGalaxyThreads<T extends EnvironmentThreadShell>(
   return sortThreads(filtered, sortOrder);
 }
 
+const LED_GLOW_STYLE: Record<GalaxyThreadStatusKind, { readonly boxShadow?: string }> = {
+  running: { boxShadow: "0 0 6px var(--good-65)" },
+  waiting: { boxShadow: "0 0 5px var(--accent-65)" },
+  error: { boxShadow: "0 0 6px var(--alarm-65)" },
+  idle: {},
+};
+
+const GE_BEVEL_STYLE = {
+  boxShadow: "inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 7%, transparent)",
+} as const;
+
 export function ThreadStatusDot({
   status,
   className,
@@ -155,12 +165,13 @@ export function ThreadStatusDot({
     <span
       aria-label={status}
       data-thread-status={status}
+      style={LED_GLOW_STYLE[status]}
       className={cn(
-        "inline-block size-2 shrink-0 rounded-full",
-        status === "running" && "animate-pulse bg-success ring-2 ring-success/30",
-        status === "waiting" && "bg-warning",
-        status === "error" && "bg-error",
-        status === "idle" && "bg-muted-foreground/40",
+        "inline-block size-2 shrink-0 rounded-xs",
+        status === "running" && "animate-pulse bg-(--good-65)",
+        status === "waiting" && "bg-(--accent-65)",
+        status === "error" && "bg-(--alarm-65)",
+        status === "idle" && "bg-(--line-strong)",
         className,
       )}
     />
@@ -250,13 +261,16 @@ export function GalaxyThreadList({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background" data-galaxy-thread-list="">
-      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/60 p-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col bg-(--bg-well) font-(family-name:--ge-font-ui) text-(--ink-primary)"
+      data-galaxy-thread-list=""
+    >
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-(--line-strong) bg-(--bg-deck) p-2">
         <div className="flex items-center gap-1.5">
           <div className="relative flex min-w-0 flex-1 items-center">
             <SearchIcon
               aria-hidden="true"
-              className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground"
+              className="pointer-events-none absolute left-2 size-3.5 text-(--ink-muted)"
             />
             <input
               ref={filterInputRef}
@@ -266,7 +280,7 @@ export function GalaxyThreadList({
               onKeyDown={handleFilterKeyDown}
               placeholder={gt`Filter chats...`}
               aria-label={gt`Filter chats`}
-              className="h-7 w-full rounded-md border border-border/70 bg-muted/40 pr-6 pl-7 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-ring focus:outline-none"
+              className="h-7 w-full rounded-xs border border-(--line-default) bg-(--bg-well) pr-6 pl-7 font-(family-name:--ge-font-ui) text-xs text-(--ink-primary) placeholder:text-(--ink-muted) focus:border-(--accent-65) focus:outline-none"
             />
             {query.length > 0 ? (
               <button
@@ -276,27 +290,32 @@ export function GalaxyThreadList({
                   setQuery("");
                   filterInputRef.current?.focus();
                 }}
-                className="absolute right-1.5 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-1.5 cursor-pointer rounded-xs p-0.5 text-(--ink-muted) transition-colors hover:text-(--accent-65) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65)"
               >
                 <XIcon className="size-3" />
               </button>
             ) : null}
           </div>
-          <Button
-            size="xs"
-            variant={isDraftSelected ? "secondary" : "default"}
-            className="shrink-0"
+          <button
+            type="button"
             onClick={onNewChat}
             data-galaxy-new-chat=""
+            style={GE_BEVEL_STYLE}
+            className={cn(
+              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-xs border px-2 font-(family-name:--ge-font-display) text-2xs font-bold tracking-wider uppercase transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65)",
+              isDraftSelected
+                ? "border-(--accent-65) bg-(--accent-20) text-(--accent-65)"
+                : "border-(--accent-65) bg-(--accent-65) text-(--bg-void) hover:bg-(--accent-75)",
+            )}
           >
             <PlusIcon className="size-3.5" />
             <span>{gt`New`}</span>
-          </Button>
+          </button>
         </div>
 
         {hasLiveStatusCounts ? (
           <div
-            className="flex flex-wrap items-center gap-1.5 text-3xs font-medium"
+            className="flex flex-wrap items-center gap-1.5 font-(family-name:--ge-font-mono) text-3xs font-semibold tracking-wider uppercase tabular-nums"
             data-galaxy-status-summary=""
             role="status"
             aria-live="polite"
@@ -304,25 +323,25 @@ export function GalaxyThreadList({
             {statusSummary.running > 0 ? (
               <span
                 data-galaxy-status-pill="running"
-                className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/10 px-1.5 py-0.5 text-success"
+                className="inline-flex items-center gap-1.5 rounded-xs border border-(--good-65) bg-(--good-20) px-1.5 py-0.5 text-(--good-65)"
               >
                 <ThreadStatusDot status="running" className="size-1.5" />
-                <span>{gt`${{ count: statusSummary.running }} running`}</span>
+                <span>{gt`${{ count: statusSummary.running }} run`}</span>
               </span>
             ) : null}
             {statusSummary.waiting > 0 ? (
               <span
                 data-galaxy-status-pill="waiting"
-                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-warning"
+                className="inline-flex items-center gap-1.5 rounded-xs border border-(--accent-55) bg-(--accent-20) px-1.5 py-0.5 text-(--accent-65)"
               >
                 <ThreadStatusDot status="waiting" className="size-1.5" />
-                <span>{gt`${{ count: statusSummary.waiting }} waiting`}</span>
+                <span>{gt`${{ count: statusSummary.waiting }} wait`}</span>
               </span>
             ) : null}
             {statusSummary.error > 0 ? (
               <span
                 data-galaxy-status-pill="error"
-                className="inline-flex items-center gap-1 rounded-full border border-error/30 bg-error/10 px-1.5 py-0.5 text-error"
+                className="inline-flex items-center gap-1.5 rounded-xs border border-(--alarm-55) bg-(--alarm-20) px-1.5 py-0.5 text-(--alarm-65)"
               >
                 <ThreadStatusDot status="error" className="size-1.5" />
                 <span>{gt`${{ count: statusSummary.error }} err`}</span>
@@ -332,19 +351,24 @@ export function GalaxyThreadList({
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-(--bg-well) p-1.5">
         {visibleThreads.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-3 py-8 text-center">
-            <p className="text-xs text-muted-foreground">
+          <div className="mx-1 mt-6 flex flex-col items-center justify-center gap-2.5 rounded-xs border border-(--line-default) bg-(--bg-surface) px-3 py-6 text-center">
+            <p className="font-(family-name:--ge-font-mono) text-2xs tracking-wider uppercase text-(--ink-muted)">
               {query.trim().length > 0 ? gt`No chats match your filter.` : gt`No chats yet.`}
             </p>
-            <Button size="xs" variant="outline" onClick={onNewChat}>
+            <button
+              type="button"
+              onClick={onNewChat}
+              style={GE_BEVEL_STYLE}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-xs border border-(--line-strong) bg-(--bg-deck) px-2.5 font-(family-name:--ge-font-display) text-2xs font-bold tracking-wider uppercase text-(--ink-primary) transition-colors hover:border-(--accent-65) hover:text-(--accent-65) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65)"
+            >
               <PlusIcon className="size-3.5" />
               <span>{gt`Start new chat`}</span>
-            </Button>
+            </button>
           </div>
         ) : (
-          <ul className="flex flex-col gap-0.5" role="listbox" aria-label={gt`Chats`}>
+          <ul className="flex flex-col gap-1" role="listbox" aria-label={gt`Chats`}>
             {visibleThreads.map((thread, index) => {
               const key = galaxyThreadKeyOf(thread);
               const active = !isDraftSelected && key === selectedThreadKey;
@@ -365,27 +389,29 @@ export function GalaxyThreadList({
                     onClick={() => onSelectThread(key)}
                     onKeyDown={(event) => handleThreadKeyDown(event, index)}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:border-ring focus-visible:outline-none",
+                      "flex w-full cursor-pointer items-start gap-2 rounded-xs border border-l-2 px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65)",
                       active
-                        ? "border-primary/40 bg-accent/80 text-foreground"
-                        : "border-transparent text-foreground/85 hover:bg-muted/60 hover:text-foreground",
+                        ? "border-(--accent-55) border-l-(--accent-65) bg-(--accent-15) text-(--ink-primary)"
+                        : "border-(--line-subtle) border-l-transparent bg-(--bg-surface) text-(--ink-secondary) hover:border-(--line-strong) hover:bg-(--bg-surface-2) hover:text-(--ink-primary)",
                     )}
                   >
                     <ThreadStatusDot status={status} className="mt-1.5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-xs font-medium leading-tight">{label}</span>
+                        <span className="truncate font-(family-name:--ge-font-display) text-xs font-semibold tracking-wide leading-tight text-(--ink-primary)">
+                          {label}
+                        </span>
                         {relativeUpdatedAt ? (
                           <time
                             dateTime={thread.updatedAt}
-                            className="shrink-0 text-3xs leading-tight tabular-nums text-muted-foreground/75"
+                            className="shrink-0 font-(family-name:--ge-font-mono) text-3xs leading-tight tabular-nums text-(--ink-muted)"
                           >
                             {relativeUpdatedAt}
                           </time>
                         ) : null}
                       </div>
                       {preview.length > 0 ? (
-                        <div className="mt-0.5 truncate text-2xs leading-tight text-muted-foreground">
+                        <div className="mt-0.5 truncate font-(family-name:--ge-font-ui) text-2xs leading-tight text-(--ink-muted)">
                           {preview}
                         </div>
                       ) : null}

@@ -22,8 +22,15 @@ import * as DesktopClerk from "../app/DesktopClerk.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
+import {
+  confirmDesktopQuitWithElectronDialog,
+  isQuitConfirmDisabledByEnv,
+  sharedDesktopQuitConfirmGate,
+  shouldConfirmDesktopQuit,
+} from "../app/DesktopQuitConfirm.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import { writeClipboardPng } from "../electron/ElectronClipboard.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { getDesktopOrigin, getDesktopUrl } from "../electron/ElectronProtocol.ts";
@@ -502,6 +509,7 @@ export const make = Effect.gen(function* () {
   const isWsl = environment.platform === "linux" && (env.WSL_DISTRO_NAME || env.WSL_INTEROP);
   const desktopState = yield* DesktopState.DesktopState;
   const assets = yield* DesktopAssets.DesktopAssets;
+  const electronDialog = yield* Effect.serviceOption(ElectronDialog.ElectronDialog);
   const electronMenu = yield* ElectronMenu.ElectronMenu;
   const electronShell = yield* ElectronShell.ElectronShell;
   const electronTheme = yield* ElectronTheme.ElectronTheme;
@@ -1112,8 +1120,32 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      if (
+        event === undefined ||
+        environment.platform === "darwin" ||
+        !shouldConfirmDesktopQuit({
+          quitPhase: "running",
+          isUpdateInstall: false,
+          isRelaunch: false,
+          isSignal: false,
+          envFlagDisabled: isQuitConfirmDisabledByEnv(env),
+          isAlreadyQuitting: Ref.getUnsafe(desktopState.quitting),
+        })
+      ) {
+        return;
+      }
+      event.preventDefault();
+      runFork(
+        confirmDesktopQuitWithElectronDialog(sharedDesktopQuitConfirmGate, {
+          dialog: electronDialog,
+          owner: window,
+          markConfirmed: true,
+        }).pipe(
+          Effect.flatMap((outcome) => (outcome === "confirmed" ? electronApp.quit : Effect.void)),
+        ),
+      );
     });
     // While a pop-out holds throttling off, this page reads as visible even when minimized or hidden.
     const sendHiddenState = () => {

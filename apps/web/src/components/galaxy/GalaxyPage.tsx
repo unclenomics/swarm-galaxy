@@ -5,6 +5,7 @@ import { MessagesSquareIcon, RotateCwIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { resolvePostMessageOrigin } from "../../lib/gamepadNav";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   useConnectedEnvironmentIds,
@@ -76,13 +77,25 @@ function BoardUnavailableState({
   );
 }
 
+function postThemeRequestToFrame(iframe: HTMLIFrameElement | null): void {
+  if (!iframe?.contentWindow) return;
+  try {
+    const targetOrigin = resolvePostMessageOrigin(iframe.src, window.location.href);
+    iframe.contentWindow.postMessage({ type: "sg-theme-request" }, targetOrigin);
+  } catch {
+    // Ignore postMessage failures while the frame is unloading or cross-origin restricted.
+  }
+}
+
 function BoardFrame({
   environmentId,
+  chatOpen,
   onRetry,
   onOpenSettings,
   onShellOpen,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly chatOpen: boolean;
   readonly onRetry: () => void;
   readonly onOpenSettings: () => void;
   readonly onShellOpen: (message: GalaxyShellOpenMessage) => void;
@@ -100,7 +113,7 @@ function BoardFrame({
 
   const handleShellOpen = useEffectEvent(onShellOpen);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window postMessage bridge for trusted Galaxy board shell actions and unreachable status
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window postMessage bridge for trusted Galaxy board shell actions and unreachable status; sg-theme-changed passes through to useGalaxyTheme
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!isTrustedGalaxyFrameEvent(event, iframeRef.current, window.location.href)) return;
@@ -117,6 +130,12 @@ function BoardFrame({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests the active board theme from the iframe when the chat dock opens so theme vars stay in sync
+  useEffect(() => {
+    if (!chatOpen) return;
+    postThemeRequestToFrame(iframeRef.current);
+  }, [chatOpen]);
 
   if (unreachable.active || address.status === "failed") {
     return (
@@ -138,6 +157,7 @@ function BoardFrame({
         className="size-full border-0"
         allow="clipboard-write; fullscreen; microphone; autoplay"
         onLoad={() => {
+          postThemeRequestToFrame(iframeRef.current);
           try {
             const docEl = iframeRef.current?.contentDocument?.documentElement;
             if (docEl?.dataset.galaxyBoardStatus === "unreachable") {
@@ -332,6 +352,13 @@ export function GalaxyPage() {
             <SettingsIcon />
           </Button>
         </header>
+        {chatOpen ? (
+          <GalaxyChatDock
+            overlay={narrow}
+            onClose={() => updateView({ chatOpen: false })}
+            onLatestAssistantText={handleLatestAssistantText}
+          />
+        ) : null}
         <div className="relative min-h-0 min-w-0 flex-1">
           {environment !== null && withBoard.length > 1 ? (
             <div className="absolute top-2 right-2 z-10 hidden rounded-md bg-background/85 shadow-sm backdrop-blur-sm sm:block">
@@ -390,19 +417,13 @@ export function GalaxyPage() {
             <BoardFrame
               key={`${environment.environmentId}:${reloads}`}
               environmentId={environment.environmentId}
+              chatOpen={chatOpen}
               onRetry={reload}
               onOpenSettings={openSettings}
               onShellOpen={handleShellOpen}
             />
           )}
         </div>
-        {chatOpen ? (
-          <GalaxyChatDock
-            overlay={narrow}
-            onClose={() => updateView({ chatOpen: false })}
-            onLatestAssistantText={handleLatestAssistantText}
-          />
-        ) : null}
       </div>
     </SidebarInset>
   );

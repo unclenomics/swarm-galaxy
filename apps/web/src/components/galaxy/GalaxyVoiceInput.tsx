@@ -18,7 +18,6 @@ import { cn } from "../../lib/utils";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { StopGlyph } from "../chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "../chat/VoiceInputSetup";
-import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export type GalaxyVoicePhase = VoiceInputPhase | "unavailable";
@@ -350,6 +349,20 @@ interface VoiceButtonPresentationProps {
   readonly onSkipPostProcessing?: (() => void) | undefined;
 }
 
+const GE_MIC_BEVEL_STYLE = {
+  boxShadow: "inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 7%, transparent)",
+} as const;
+
+const GE_MIC_RECORDING_STYLE = {
+  boxShadow:
+    "inset 0 1px 0 color-mix(in srgb, var(--alarm-55) 28%, transparent), 0 0 8px color-mix(in srgb, var(--alarm-55) 45%, transparent)",
+} as const;
+
+const GE_MIC_BUSY_STYLE = {
+  boxShadow:
+    "inset 0 1px 0 color-mix(in srgb, var(--accent-65) 24%, transparent), 0 0 8px color-mix(in srgb, var(--accent-65) 35%, transparent)",
+} as const;
+
 function VoiceButtonPresentation({
   backend,
   phase,
@@ -385,8 +398,6 @@ function VoiceButtonPresentation({
     : resolveVoiceButtonLabel(phase, error, m);
 
   const buttonDisabled = isUnavailable || isBusy || (canStart && disabled);
-  const buttonVariant =
-    isRecording || (isError && !isQuietNotice) ? "destructive-outline" : "outline";
 
   const handleClick = () => {
     if (isRecording) {
@@ -396,11 +407,15 @@ function VoiceButtonPresentation({
     }
   };
 
+  const buttonStyle = isRecording
+    ? GE_MIC_RECORDING_STYLE
+    : isBusy
+      ? GE_MIC_BUSY_STYLE
+      : GE_MIC_BEVEL_STYLE;
+
   const buttonElement = (
-    <Button
+    <button
       type="button"
-      size="icon-sm"
-      variant={buttonVariant}
       aria-label={label}
       aria-pressed={isRecording}
       aria-busy={isBusy || undefined}
@@ -409,7 +424,24 @@ function VoiceButtonPresentation({
       onPointerEnter={phase === "idle" && !isDownloading ? onPrewarm : undefined}
       onFocus={phase === "idle" && !isDownloading ? onPrewarm : undefined}
       onClick={handleClick}
-      className={cn("size-8 shrink-0", isUnavailable && "pointer-events-none")}
+      style={buttonStyle}
+      className={cn(
+        "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xs border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65) disabled:cursor-not-allowed disabled:opacity-45",
+        isRecording && "animate-pulse border-(--alarm-55) bg-(--alarm-20) text-(--alarm-65)",
+        !isRecording &&
+          isBusy &&
+          "animate-pulse border-(--accent-65) bg-(--accent-20) text-(--accent-65)",
+        !isRecording &&
+          !isBusy &&
+          isError &&
+          !isQuietNotice &&
+          "border-(--alarm-55) bg-(--alarm-20) text-(--alarm-65)",
+        !isRecording &&
+          !isBusy &&
+          (!isError || isQuietNotice) &&
+          "border-(--line-default) bg-(--bg-surface) text-(--ink-secondary) hover:border-(--accent-65) hover:bg-(--bg-surface-2) hover:text-(--accent-65)",
+        isUnavailable && "pointer-events-none",
+      )}
       data-galaxy-voice-input=""
       data-voice-phase={phase}
       data-voice-backend={backend}
@@ -421,7 +453,7 @@ function VoiceButtonPresentation({
       ) : (
         <MicIcon className="size-3.5" />
       )}
-    </Button>
+    </button>
   );
 
   return (
@@ -431,9 +463,9 @@ function VoiceButtonPresentation({
         <div
           role="status"
           data-galaxy-voice-status=""
-          className="absolute right-0 bottom-full z-20 mb-1.5 flex w-max max-w-64 items-center gap-1.5 rounded-md border border-border/70 bg-popover px-2 py-1 text-2xs text-muted-foreground shadow-md"
+          className="absolute right-0 bottom-full z-20 mb-1.5 flex w-max max-w-64 items-center gap-1.5 rounded-xs border border-(--line-strong) bg-(--bg-surface) px-2 py-1 font-(family-name:--ge-font-mono) text-3xs text-(--ink-secondary) shadow-md"
         >
-          <Loader2Icon className="size-3 shrink-0 animate-spin" />
+          <Loader2Icon className="size-3 shrink-0 animate-spin text-(--accent-65)" />
           <span className="truncate">{label}</span>
           {onCancelDownload ? (
             <button
@@ -441,7 +473,7 @@ function VoiceButtonPresentation({
               aria-label={gt`Cancel voice model download`}
               onPointerDown={keepFocus}
               onClick={onCancelDownload}
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-muted/60"
+              className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-xs text-(--ink-muted) hover:bg-(--bg-surface-2) hover:text-(--ink-primary)"
             >
               <XIcon className="size-2.5" />
             </button>
@@ -452,13 +484,15 @@ function VoiceButtonPresentation({
           role={isQuietNotice ? "status" : "alert"}
           data-galaxy-voice-error=""
           className={cn(
-            "absolute right-0 bottom-full z-20 mb-1.5 flex w-max max-w-64 items-center gap-1.5 rounded-md border px-2 py-1 text-2xs shadow-md",
+            "absolute right-0 bottom-full z-20 mb-1.5 flex w-max max-w-64 items-center gap-1.5 rounded-xs border bg-(--bg-surface) px-2 py-1 font-(family-name:--ge-font-mono) text-3xs shadow-md",
             isQuietNotice
-              ? "border-border/70 bg-popover text-muted-foreground"
-              : "border-destructive/40 bg-popover text-destructive",
+              ? "border-(--line-strong) text-(--ink-secondary)"
+              : "border-(--alarm-55) border-l-2 text-(--alarm-65)",
           )}
         >
-          {!isQuietNotice ? <AlertCircleIcon className="size-3 shrink-0" /> : null}
+          {!isQuietNotice ? (
+            <AlertCircleIcon className="size-3 shrink-0 text-(--alarm-55)" />
+          ) : null}
           <SharedTooltipTrigger label={error} render={<span className="truncate">{error}</span>} />
           {onDismissError ? (
             <button
@@ -466,7 +500,7 @@ function VoiceButtonPresentation({
               aria-label={gt`Dismiss voice input error`}
               onPointerDown={keepFocus}
               onClick={onDismissError}
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-muted/60"
+              className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-xs text-(--ink-muted) hover:bg-(--bg-surface-2) hover:text-(--ink-primary)"
             >
               <XIcon className="size-2.5" />
             </button>
@@ -476,15 +510,15 @@ function VoiceButtonPresentation({
         <div
           role="status"
           data-galaxy-voice-status=""
-          className="absolute right-0 bottom-full z-20 mb-1.5 flex w-max max-w-64 items-center gap-1.5 rounded-md border border-border/70 bg-popover px-2 py-1 text-2xs text-muted-foreground shadow-md"
+          className="absolute right-0 bottom-full z-20 mb-1.5 flex w-max max-w-64 items-center gap-1.5 rounded-xs border border-(--accent-55) bg-(--bg-surface) px-2 py-1 font-(family-name:--ge-font-mono) text-3xs text-(--ink-secondary) shadow-md"
         >
-          <Loader2Icon className="size-3 shrink-0 animate-spin" />
+          <Loader2Icon className="size-3 shrink-0 animate-spin text-(--accent-65)" />
           <span>{gt`Cleaning up...`}</span>
           <button
             type="button"
             onPointerDown={keepFocus}
             onClick={onSkipPostProcessing}
-            className="rounded px-1 text-foreground underline-offset-2 hover:underline"
+            className="cursor-pointer rounded-xs px-1 font-bold tracking-wider uppercase text-(--accent-65) underline-offset-2 hover:underline"
           >
             {gt({ context: "verb, skips cleaning up the transcript" })`Skip`}
           </button>

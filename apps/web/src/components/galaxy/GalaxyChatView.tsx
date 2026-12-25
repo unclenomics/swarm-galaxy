@@ -37,16 +37,16 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { newMessageId, newThreadId } from "../../lib/utils";
+import { cn, newMessageId, newThreadId } from "../../lib/utils";
 import { useAssistantMessageText, useThreadVisibleTurnItems } from "../../state/entities";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { GalaxyVoiceInput } from "./GalaxyVoiceInput";
+import { buildGalaxyThemeStyle, useGalaxyTheme } from "./galaxyTheme";
 
 const ACTIVE_TURN_STATUSES = new Set(["preparing", "queued", "starting", "running"]);
 const EMPTY_PROVIDERS_ATOM = Atom.make<ReadonlyArray<ServerProvider>>(Object.freeze([])).pipe(
@@ -250,6 +250,28 @@ export function extractLatestAssistantText(
   return null;
 }
 
+const GE_SELECT_TRIGGER_STYLE = {
+  backgroundColor: "var(--bg-well, var(--background))",
+  borderColor: "var(--line-default, var(--border))",
+  borderRadius: "2px",
+  color: "var(--ink-primary, var(--foreground))",
+  fontFamily: "var(--ge-font-mono, var(--font-mono, monospace))",
+  fontSize: "11px",
+} as const;
+
+const GE_LED_GOOD_STYLE = {
+  boxShadow: "0 0 6px var(--good-65)",
+} as const;
+
+const GE_BEVEL_STYLE = {
+  boxShadow: "inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 7%, transparent)",
+} as const;
+
+const GE_FAST_ACTIVE_STYLE = {
+  boxShadow:
+    "inset 0 1px 0 color-mix(in srgb, var(--accent-65) 28%, transparent), 0 0 8px color-mix(in srgb, var(--accent-65) 25%, transparent)",
+} as const;
+
 function AssistantMessageRow({
   threadRef,
   projected,
@@ -270,15 +292,19 @@ function AssistantMessageRow({
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <div className="max-w-[95%] rounded-lg border border-border/60 bg-card/90 px-3 py-2 text-xs leading-relaxed text-foreground shadow-xs">
+      <div
+        data-ge-msg="agent"
+        className="max-w-[95%] rounded-xs border border-(--line-default) border-l-2 border-l-(--good-65) bg-(--bg-surface) px-3 py-2 font-(family-name:--ge-font-ui) text-xs leading-relaxed text-(--ink-primary)"
+      >
         <div className="whitespace-pre-wrap break-words">{text || "..."}</div>
         {item.streaming ? (
           <span
             aria-label={gt`Streaming`}
-            className="mt-1 inline-block h-2.5 w-1.5 animate-pulse rounded-xs bg-success align-middle"
+            className="mt-1 inline-block h-2.5 w-1.5 animate-pulse rounded-none bg-(--good-65) align-middle"
+            style={GE_LED_GOOD_STYLE}
           />
         ) : canSpeak ? (
-          <div className="mt-1 flex justify-end">
+          <div className="mt-1.5 flex justify-end">
             <SharedTooltipTrigger
               label={speakLabel}
               render={
@@ -287,7 +313,8 @@ function AssistantMessageRow({
                   aria-label={speakLabel}
                   data-galaxy-speak-message=""
                   onClick={() => onSpeakMessage(text)}
-                  className="inline-flex size-5 items-center justify-center rounded text-muted-foreground/75 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+                  style={GE_BEVEL_STYLE}
+                  className="inline-flex size-5 cursor-pointer items-center justify-center rounded-xs border border-(--line-default) bg-(--bg-deck) text-(--ink-muted) transition-colors hover:border-(--accent-65) hover:bg-(--bg-surface-2) hover:text-(--accent-65) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65)"
                 >
                   <Volume2Icon className="size-3" />
                 </button>
@@ -316,7 +343,10 @@ function TurnItemRow({
     case "user_message":
       return (
         <div className="flex justify-end">
-          <div className="max-w-[88%] rounded-lg bg-primary/18 px-3 py-2 text-xs leading-relaxed text-foreground ring-1 ring-primary/30">
+          <div
+            data-ge-msg="user"
+            className="max-w-[88%] rounded-xs border border-(--accent-55) border-r-2 border-r-(--accent-65) bg-(--accent-20) px-3 py-2 font-(family-name:--ge-font-ui) text-xs leading-relaxed text-(--ink-primary)"
+          >
             <div className="whitespace-pre-wrap break-words">{item.text}</div>
           </div>
         </div>
@@ -334,30 +364,34 @@ function TurnItemRow({
     case "reasoning":
       if (!item.text.trim()) return null;
       return (
-        <details className="rounded-md border border-border/40 bg-muted/25 px-2.5 py-1.5 text-2xs text-muted-foreground">
-          <summary className="cursor-pointer select-none font-medium">
+        <details className="rounded-xs border border-(--line-default) bg-(--bg-deck) px-2.5 py-1.5 text-2xs text-(--ink-muted)">
+          <summary className="cursor-pointer select-none font-(family-name:--ge-font-mono) text-3xs font-semibold tracking-wider uppercase text-(--ink-secondary)">
             {item.streaming ? gt`Thinking...` : gt`Reasoning`}
           </summary>
-          <div className="mt-1 whitespace-pre-wrap break-words opacity-85">{item.text}</div>
+          <div className="mt-1 whitespace-pre-wrap break-words font-(family-name:--ge-font-ui) text-(--ink-muted)">
+            {item.text}
+          </div>
         </details>
       );
 
     case "command_execution":
       return (
-        <div className="flex items-center gap-1.5 rounded-md border border-border/40 bg-muted/30 px-2 py-1 text-2xs text-muted-foreground">
-          <TerminalIcon className="size-3 shrink-0" />
-          <span className="truncate font-mono">{item.description || item.input}</span>
+        <div className="flex items-center gap-1.5 rounded-xs border border-(--line-default) bg-(--bg-deck) px-2 py-1 text-2xs text-(--ink-secondary)">
+          <TerminalIcon className="size-3 shrink-0 text-(--accent-65)" />
+          <span className="truncate font-(family-name:--ge-font-mono)">
+            {item.description || item.input}
+          </span>
         </div>
       );
 
     case "file_change":
       return (
-        <div className="flex items-center gap-1.5 rounded-md border border-border/40 bg-muted/30 px-2 py-1 text-2xs text-muted-foreground">
-          <span className="truncate font-mono">{item.fileName}</span>
+        <div className="flex items-center gap-1.5 rounded-xs border border-(--line-default) bg-(--bg-deck) px-2 py-1 text-2xs text-(--ink-secondary)">
+          <span className="truncate font-(family-name:--ge-font-mono)">{item.fileName}</span>
           {item.additions !== undefined || item.deletions !== undefined ? (
-            <span className="ml-auto shrink-0 font-mono text-3xs">
-              <span className="text-diff-addition-foreground">+{item.additions ?? 0}</span>{" "}
-              <span className="text-diff-deletion-foreground">-{item.deletions ?? 0}</span>
+            <span className="ml-auto shrink-0 font-(family-name:--ge-font-mono) text-3xs tabular-nums">
+              <span className="text-(--good-65)">+{item.additions ?? 0}</span>{" "}
+              <span className="text-(--alarm-55)">-{item.deletions ?? 0}</span>
             </span>
           ) : null}
         </div>
@@ -365,9 +399,11 @@ function TurnItemRow({
 
     case "error":
       return (
-        <div className="flex items-start gap-1.5 rounded-md border border-error/40 bg-error/10 px-2.5 py-1.5 text-2xs text-error">
-          <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span className="break-words">{item.failure.message}</span>
+        <div className="flex items-start gap-1.5 rounded-xs border border-(--alarm-55) border-l-2 bg-(--alarm-20) px-2.5 py-1.5 text-2xs text-(--alarm-65)">
+          <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-(--alarm-55)" />
+          <span className="break-words font-(family-name:--ge-font-ui)">
+            {item.failure.message}
+          </span>
         </div>
       );
 
@@ -375,14 +411,18 @@ function TurnItemRow({
     case "run_interrupt_request":
     case "run_interrupt_result":
       return (
-        <div className="py-0.5 text-center text-2xs text-muted-foreground">{item.message}</div>
+        <div className="py-0.5 text-center font-(family-name:--ge-font-mono) text-3xs tracking-wider uppercase text-(--ink-muted)">
+          {item.message}
+        </div>
       );
 
     case "subagent":
       return (
-        <div className="flex items-center gap-1.5 rounded-md border border-border/40 bg-muted/25 px-2 py-1 text-2xs text-muted-foreground">
-          <BotIcon className="size-3 shrink-0" />
-          <span className="truncate">{item.prompt || gt`Subagent task`}</span>
+        <div className="flex items-center gap-1.5 rounded-xs border border-(--line-default) border-l-2 border-l-(--info-65) bg-(--bg-deck) px-2 py-1 text-2xs text-(--ink-secondary)">
+          <BotIcon className="size-3 shrink-0 text-(--info-65)" />
+          <span className="truncate font-(family-name:--ge-font-ui)">
+            {item.prompt || gt`Subagent task`}
+          </span>
         </div>
       );
 
@@ -409,6 +449,15 @@ export function GalaxyChatView({
   onSpeakMessage,
 }: GalaxyChatViewProps) {
   const gt = useGT();
+  const theme = useGalaxyTheme();
+  const selectPopupStyle = {
+    ...buildGalaxyThemeStyle(theme),
+    backgroundColor: theme.colors.hull,
+    border: `1px solid ${theme.colors.steel}`,
+    borderRadius: "2px",
+    color: theme.colors.bone,
+    fontFamily: "var(--ge-font-ui, inherit)",
+  };
   const activeEnvironmentId = thread?.environmentId ?? environmentId;
   const threadRef = thread ? scopeThreadRef(thread.environmentId, thread.id) : null;
   const turnItems = useThreadVisibleTurnItems(threadRef);
@@ -673,24 +722,26 @@ export function GalaxyChatView({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col bg-background"
+      className="flex min-h-0 flex-1 flex-col bg-(--bg-well) font-(family-name:--ge-font-ui) text-(--ink-primary)"
       data-galaxy-chat-view=""
       data-galaxy-latest-assistant-text={latestAssistantText ?? undefined}
     >
       {/* Messages */}
       <div
         ref={scrollContainerRef}
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 py-2.5"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-(--bg-well) px-2.5 py-2.5"
       >
         {!thread ? (
-          <div className="my-auto flex flex-col items-center justify-center gap-1.5 px-4 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">{gt`New chat`}</p>
-            <p className="text-xs text-muted-foreground">
+          <div className="my-auto mx-2 rounded-xs border border-(--line-default) border-l-2 border-l-(--accent-65) bg-(--bg-surface) px-4 py-4 text-left">
+            <p className="font-(family-name:--ge-font-display) text-xs font-bold tracking-widest uppercase text-(--accent-65)">
+              {gt`New chat`}
+            </p>
+            <p className="mt-1 font-(family-name:--ge-font-ui) text-xs leading-relaxed text-(--ink-muted)">
               {gt`Pick a model and speed below, then send a message to start a thread.`}
             </p>
           </div>
         ) : turnItems.length === 0 ? (
-          <div className="my-auto px-4 py-8 text-center text-xs text-muted-foreground">
+          <div className="my-auto px-4 py-8 text-center font-(family-name:--ge-font-mono) text-2xs tracking-wider uppercase text-(--ink-muted)">
             {isWorking ? gt`Starting turn...` : gt`No messages yet.`}
           </div>
         ) : (
@@ -708,30 +759,36 @@ export function GalaxyChatView({
       {/* Working status strip */}
       {isWorking ? (
         <div
-          className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/30 px-2.5 py-1 text-2xs text-muted-foreground"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-(--line-strong) bg-(--bg-deck) px-2.5 py-1.5"
           data-galaxy-working-indicator=""
         >
-          <span className="flex items-center gap-1.5">
-            <Loader2Icon className="size-3 animate-spin text-success" />
+          <span className="flex items-center gap-2 font-(family-name:--ge-font-mono) text-3xs font-semibold tracking-widest uppercase text-(--ink-secondary)">
+            <span
+              aria-hidden="true"
+              className="inline-block size-2 shrink-0 animate-pulse rounded-xs bg-(--good-65)"
+              style={GE_LED_GOOD_STYLE}
+            />
+            <Loader2Icon className="size-3 animate-spin text-(--good-65)" />
             <span>{gt`Working...`}</span>
           </span>
           {thread ? (
-            <Button
-              size="xs"
-              variant="ghost-destructive"
+            <button
+              type="button"
               disabled={interrupting}
               onClick={() => void handleStop()}
               data-galaxy-stop-turn=""
+              style={GE_BEVEL_STYLE}
+              className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-(--alarm-55) bg-(--alarm-20) px-2 font-(family-name:--ge-font-mono) text-3xs font-bold tracking-wider uppercase text-(--alarm-65) transition-colors hover:bg-(--alarm-55) hover:text-(--bg-void) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--alarm-55) disabled:cursor-not-allowed disabled:opacity-50"
             >
               <SquareIcon className="size-2.5 fill-current" />
               <span>{gt`Stop`}</span>
-            </Button>
+            </button>
           ) : null}
         </div>
       ) : null}
 
-      {/* Compact model + speed + composer footer */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-t border-border/60 bg-card/40 p-2">
+      {/* Compact model + speed + composer deck */}
+      <div className="flex shrink-0 flex-col gap-1.5 border-t border-(--line-strong) bg-(--bg-deck) p-2">
         {/* Model & Speed controls */}
         <div className="flex flex-wrap items-center gap-1.5">
           {availableModels.length > 0 ? (
@@ -739,12 +796,13 @@ export function GalaxyChatView({
               <SelectTrigger
                 size="sm"
                 className="h-7 min-w-0 flex-1"
+                style={GE_SELECT_TRIGGER_STYLE}
                 aria-label={gt`Model`}
                 data-galaxy-model-select=""
               >
                 <SelectValue>{selectedModelDisplay}</SelectValue>
               </SelectTrigger>
-              <SelectPopup>
+              <SelectPopup style={selectPopupStyle}>
                 {availableModels.map((entry) => (
                   <SelectItem key={entry.key} value={entry.key}>
                     {entry.providerLabel} · {entry.name}
@@ -753,7 +811,7 @@ export function GalaxyChatView({
               </SelectPopup>
             </Select>
           ) : (
-            <span className="flex-1 truncate text-2xs text-muted-foreground">
+            <span className="flex-1 truncate font-(family-name:--ge-font-mono) text-2xs text-(--ink-muted)">
               {selectedModelDisplay}
             </span>
           )}
@@ -770,6 +828,7 @@ export function GalaxyChatView({
               <SelectTrigger
                 size="sm"
                 className="h-7 w-auto max-w-28 shrink-0"
+                style={GE_SELECT_TRIGGER_STYLE}
                 aria-label={speedControls.reasoning.label}
                 data-galaxy-speed-reasoning=""
               >
@@ -779,7 +838,7 @@ export function GalaxyChatView({
                   )?.label ?? speedControls.reasoning.label}
                 </SelectValue>
               </SelectTrigger>
-              <SelectPopup>
+              <SelectPopup style={selectPopupStyle}>
                 {speedControls.reasoning.choices.map((choice) => (
                   <SelectItem key={choice.id} value={choice.id}>
                     {choice.label}
@@ -801,6 +860,7 @@ export function GalaxyChatView({
               <SelectTrigger
                 size="sm"
                 className="h-7 w-auto max-w-24 shrink-0"
+                style={GE_SELECT_TRIGGER_STYLE}
                 aria-label={speedControls.serviceTier.label}
                 data-galaxy-speed-tier=""
               >
@@ -810,7 +870,7 @@ export function GalaxyChatView({
                   )?.label ?? speedControls.serviceTier.label}
                 </SelectValue>
               </SelectTrigger>
-              <SelectPopup>
+              <SelectPopup style={selectPopupStyle}>
                 {speedControls.serviceTier.choices.map((choice) => (
                   <SelectItem key={choice.id} value={choice.id}>
                     {choice.label}
@@ -821,12 +881,10 @@ export function GalaxyChatView({
           ) : null}
 
           {speedControls.fastMode ? (
-            <Button
-              size="xs"
-              variant={speedControls.fastMode.checked ? "warning-outline" : "outline"}
+            <button
+              type="button"
               aria-pressed={speedControls.fastMode.checked}
               aria-label={speedControls.fastMode.label}
-              className="shrink-0"
               onClick={() =>
                 handleOptionChange(
                   speedControls.fastMode!.descriptorId,
@@ -834,10 +892,17 @@ export function GalaxyChatView({
                 )
               }
               data-galaxy-speed-fast=""
+              style={speedControls.fastMode.checked ? GE_FAST_ACTIVE_STYLE : GE_BEVEL_STYLE}
+              className={cn(
+                "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-xs border px-2 font-(family-name:--ge-font-mono) text-3xs font-bold tracking-wider uppercase transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--accent-65)",
+                speedControls.fastMode.checked
+                  ? "border-(--accent-65) bg-(--accent-20) text-(--accent-65)"
+                  : "border-(--line-default) bg-(--bg-surface) text-(--ink-muted) hover:border-(--line-strong) hover:bg-(--bg-surface-2) hover:text-(--ink-primary)",
+              )}
             >
               <ZapIcon className="size-3" />
               <span>{gt`Fast`}</span>
-            </Button>
+            </button>
           ) : null}
         </div>
 
@@ -851,7 +916,7 @@ export function GalaxyChatView({
             rows={2}
             placeholder={thread ? gt`Message...` : gt`Start a new chat...`}
             aria-label={gt`Chat message`}
-            className="max-h-28 min-h-[2.5rem] min-w-0 flex-1 resize-none rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground/70 focus:border-ring focus:outline-none"
+            className="max-h-28 min-h-[2.5rem] min-w-0 flex-1 resize-none rounded-xs border border-(--line-default) bg-(--bg-well) px-2.5 py-1.5 font-(family-name:--ge-font-ui) text-xs leading-snug text-(--ink-primary) placeholder:text-(--ink-muted) focus:border-(--accent-65) focus:outline-none"
           />
           <GalaxyVoiceInput
             environmentId={activeEnvironmentId}
@@ -863,28 +928,28 @@ export function GalaxyChatView({
             disabled={sending}
           />
           {isWorking && thread ? (
-            <Button
-              size="icon-sm"
-              variant="destructive"
+            <button
+              type="button"
               aria-label={gt`Stop turn`}
               disabled={interrupting}
               onClick={() => void handleStop()}
-              className="size-8 shrink-0"
+              style={GE_BEVEL_STYLE}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xs border border-(--alarm-55) bg-(--alarm-55) text-(--bg-void) transition-colors hover:bg-(--alarm-65) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--alarm-65) disabled:cursor-not-allowed disabled:opacity-50"
             >
               <SquareIcon className="size-3.5 fill-current" />
-            </Button>
+            </button>
           ) : (
-            <Button
-              size="icon-sm"
-              variant="default"
+            <button
+              type="button"
               aria-label={gt`Send message`}
               disabled={sending || prompt.trim().length === 0 || activeEnvironmentId === null}
               onClick={() => void handleSend()}
-              className="size-8 shrink-0"
               data-galaxy-send=""
+              style={GE_BEVEL_STYLE}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xs border border-(--accent-65) bg-(--accent-65) text-(--bg-void) transition-colors hover:bg-(--accent-75) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-(--ink-primary) disabled:cursor-not-allowed disabled:border-(--line-default) disabled:bg-(--bg-surface) disabled:text-(--ink-muted) disabled:opacity-60"
             >
               <SendHorizontalIcon className="size-3.5" />
-            </Button>
+            </button>
           )}
         </div>
       </div>
