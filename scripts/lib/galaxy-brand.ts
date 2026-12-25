@@ -78,12 +78,14 @@ export function renameCatalog(catalog: Catalog, english: Catalog, hashSource: Ha
   for (const [key, translation] of Object.entries(catalog)) {
     const source = english[key];
     if (source === undefined) continue;
-    const renamedSource = mapStrings(source, renameSource);
-    if (plainText(renamedSource) === plainText(source)) continue;
     const sourceText = plainText(source);
+    const renamedSource = mapStrings(source, renameSource);
+    const sourceChanged = plainText(renamedSource) !== sourceText;
     const value = mapStrings(translation, (text) => renameTranslation(text, sourceText));
+    const translationChanged = plainText(value) !== plainText(translation);
+    if (!sourceChanged && !translationChanged) continue;
     renamed[key] = value;
-    if (hashSource({ source, dataFormat: "MESSAGE_TREE" }) === key) {
+    if (sourceChanged && hashSource({ source, dataFormat: "MESSAGE_TREE" }) === key) {
       renamed[hashSource({ source: renamedSource, dataFormat: "MESSAGE_TREE" })] = value;
     }
   }

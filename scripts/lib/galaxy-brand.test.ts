@@ -60,4 +60,13 @@ describe("renameCatalog", () => {
       other: "Unverändert",
     });
   });
+
+  it("renames translations that insert T3 Code even when the English string does not", () => {
+    const english = { signIn: "Sign in below for the best experience" };
+    const german = { signIn: "Melde dich unten an, um T3 Code optimal zu nutzen" };
+    const renamed = renameCatalog(german, english, hashSource);
+    expect(renamed).toEqual({
+      signIn: "Melde dich unten an, um Swarm Galaxy optimal zu nutzen",
+    });
+  });
 });
