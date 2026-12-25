@@ -42,6 +42,7 @@ function BoardFrame({ environmentId }: { readonly environmentId: EnvironmentId }
       <iframe
         src={source}
         title={GALAXY_VIEW_NAME}
+        data-galaxy-board-frame=""
         className="size-full border-0"
         allow="clipboard-write; fullscreen"
         // The board is trusted like the app and needs its own origin; the sandbox only stops

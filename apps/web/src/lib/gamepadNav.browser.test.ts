@@ -1,6 +1,6 @@
-import { startGamepadNav } from "./gamepadNav";
-import { startWorkspaceFocusIn } from "./workspaceFocus";
 import { describe, expect, it, vi } from "vite-plus/test";
+
+import { DECK_BRIDGE_SOURCE, startGamepadNav, type DeckBoardMessage } from "./gamepadNav";
 
 const originalGetGamepads = navigator.getGamepads.bind(navigator);
 
@@ -18,12 +18,12 @@ interface TestPad {
 function makePad(): TestPad {
   return {
     connected: true,
-    id: "GE-058 virtual Xbox 360 pad",
+    id: "Steam Deck Virtual Xbox 360 Pad",
     index: 0,
     mapping: "standard",
     timestamp: 0,
     axes: [0, 0, 0, 0],
-    buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    buttons: Array.from({ length: 21 }, () => ({ pressed: false, touched: false, value: 0 })),
     vibrationActuator: null,
   };
 }
@@ -43,22 +43,19 @@ function setup() {
   const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
     frames.delete(id);
   });
-  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
   Object.defineProperty(navigator, "getGamepads", {
     configurable: true,
     value: () => [pad as unknown as Gamepad],
   });
-  const stopFocus = startWorkspaceFocusIn(document);
+
   const stopNav = startGamepadNav();
   let stopped = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
     stopNav();
-    stopFocus();
     raf.mockRestore();
     cancel.mockRestore();
-    clock.mockRestore();
     Object.defineProperty(navigator, "getGamepads", {
       configurable: true,
       value: originalGetGamepads,
@@ -72,193 +69,273 @@ function setup() {
     frames.clear();
     for (const callback of pending) callback(now);
   };
-  const button = (index: number, down: boolean) => {
-    pad.buttons[index] = { pressed: down, touched: down, value: down ? 1 : 0 };
+  const setButton = (index: number, down: boolean, value = down ? 1 : 0) => {
+    pad.buttons[index] = { pressed: down, touched: down, value };
     tick();
   };
   const press = (index: number) => {
-    button(index, true);
-    button(index, false);
+    setButton(index, true, 1);
+    setButton(index, false, 0);
   };
-  const area = (name: string, order: number) => {
-    const element = document.createElement("section");
-    element.dataset.workspaceArea = name;
-    element.dataset.workspaceOrder = String(order);
-    element.tabIndex = -1;
-    element.style.display = "block";
-    const control = document.createElement("button");
-    control.textContent = name;
-    control.style.display = "block";
-    element.append(control);
-    root.append(element);
-    return { element, control };
+  const moveCursor = (x: number, y: number) => {
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
   };
-  const current = () => document.activeElement as HTMLElement;
 
   return {
-    area,
-    button,
-    current,
+    moveCursor,
     pad,
     press,
     root,
+    setButton,
     stop,
     tick,
     [Symbol.dispose]: stop,
   };
 }
 
-describe("gamepad navigation", () => {
-  it("starts on controller input, moves focus, switches panes and activates with A", () => {
+describe("gamepad mouse-first controls (browser)", () => {
+  it("never creates focus rings or legends and never moves focus on D-pad, left stick, or A/B", () => {
     using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const conversation = fixture.area("conversation", 1);
-    const composer = fixture.area("composer", 2);
-    const panel = fixture.area("panel", 3);
+    const first = document.createElement("button");
+    const second = document.createElement("button");
+    first.textContent = "First";
+    second.textContent = "Second";
     const clicked = vi.fn();
-    sidebar.control.addEventListener("click", clicked);
-    conversation.control.addEventListener("click", clicked);
+    first.addEventListener("click", clicked);
+    second.addEventListener("click", clicked);
+    fixture.root.append(first, second);
+    first.focus();
 
-    fixture.press(9); // Start: controller mode and the button map.
-    expect(fixture.current()).toBe(sidebar.control);
-    expect(sidebar.control.hasAttribute("data-gamepad-focus")).toBe(true);
-    expect(document.querySelector("#gamepad-legend")?.hasAttribute("hidden")).toBe(false);
+    fixture.pad.axes[0] = 1;
+    fixture.pad.axes[1] = 1;
+    fixture.tick();
+    fixture.press(0);
+    fixture.press(1);
+    fixture.press(9);
+    fixture.press(12);
+    fixture.press(13);
+    fixture.press(14);
+    fixture.press(15);
 
-    fixture.press(5); // RB
-    expect(fixture.current()).toBe(conversation.element);
-    fixture.press(4); // LB
-    expect(fixture.current()).toBe(sidebar.control);
-    fixture.press(15); // D-pad right falls back to the next pane when no arrow handler moved focus.
-    expect(fixture.current()).toBe(conversation.element);
-    fixture.press(13); // D-pad down enters the pane's first control.
-    expect(fixture.current()).toBe(conversation.control);
-
-    fixture.press(0); // A
-    expect(clicked).toHaveBeenCalledOnce();
-    expect(composer.element.isConnected).toBe(true);
-    expect(panel.element.isConnected).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(clicked).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-gamepad-focus]")).toBeNull();
+    expect(document.querySelector("#gamepad-legend")).toBeNull();
+    expect(document.querySelector("#gamepad-hint")).toBeNull();
   });
 
-  it("keeps D-pad navigation inside a dialog and sends B to the dialog first", () => {
+  it("scrolls the scrollable container hovered under the cursor with the right stick, with focused fallback", () => {
     using fixture = setup();
-    fixture.area("panel", 0);
-    fixture.root.insertAdjacentHTML(
-      "beforeend",
-      '<div role="dialog" aria-modal="true" tabindex="-1"><button id="dialog-top" style="display:block">Top</button><button id="dialog-bottom" style="display:block">Bottom</button><button id="dialog-close" style="display:block">Close</button></div>',
+    const focusedPane = document.createElement("div");
+    focusedPane.style.cssText =
+      "position:fixed; left:0; top:0; width:120px; height:80px; overflow:auto";
+    focusedPane.tabIndex = 0;
+    focusedPane.append(Object.assign(document.createElement("div"), { style: "height:600px" }));
+
+    const hoveredPane = document.createElement("div");
+    hoveredPane.style.cssText =
+      "position:fixed; left:150px; top:0; width:120px; height:80px; overflow:auto";
+    hoveredPane.append(
+      Object.assign(document.createElement("div"), { style: "width:600px; height:600px" }),
     );
-    const dialog = fixture.root.querySelector<HTMLElement>('[role="dialog"]')!;
-    const top = fixture.root.querySelector<HTMLElement>("#dialog-top")!;
-    const bottom = fixture.root.querySelector<HTMLElement>("#dialog-bottom")!;
-    const close = fixture.root.querySelector<HTMLElement>("#dialog-close")!;
-    const escaped = vi.fn();
-    const closeClicked = vi.fn();
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        escaped();
-        event.preventDefault();
+    fixture.root.append(focusedPane, hoveredPane);
+    focusedPane.focus();
+
+    fixture.pad.axes[3] = 1;
+    for (let i = 0; i < 6; i++) fixture.tick();
+    expect(focusedPane.scrollTop).toBeGreaterThan(0);
+    expect(hoveredPane.scrollTop).toBe(0);
+
+    const focusedBefore = focusedPane.scrollTop;
+    fixture.moveCursor(200, 40);
+    fixture.pad.axes[2] = 1;
+    fixture.pad.axes[3] = 1;
+    for (let i = 0; i < 6; i++) fixture.tick();
+    expect(hoveredPane.scrollTop).toBeGreaterThan(0);
+    expect(hoveredPane.scrollLeft).toBeGreaterThan(0);
+    expect(focusedPane.scrollTop).toBe(focusedBefore);
+  });
+
+  it("forwards exclusiveBridge, L1/R1, L2/R2, all 10 hotkeys, B/Start, and scroll to the Galaxy iframe", async () => {
+    using fixture = setup();
+    const iframe = document.createElement("iframe");
+    iframe.dataset.galaxyBoardFrame = "";
+    iframe.style.cssText = "position:fixed; left:0; top:0; width:300px; height:200px; border:0";
+    fixture.root.append(iframe);
+    const frameWin = iframe.contentWindow!;
+    const received: DeckBoardMessage[] = [];
+    frameWin.addEventListener("message", (event) => {
+      if (event.data && typeof event.data === "object" && event.data.type === "sg-deck-action") {
+        received.push(event.data as DeckBoardMessage);
       }
     });
-    close.addEventListener("click", closeClicked);
-    top.focus();
 
-    fixture.press(9);
-    expect(fixture.current()).toBe(top);
+    fixture.tick();
+
+    fixture.press(4); // L1 -> tab-prev
+    fixture.press(5); // R1 -> tab-next
+    fixture.setButton(6, true, 0.8); // L2 -> subtab-prev
+    fixture.setButton(6, false, 0);
+    fixture.setButton(7, true, 0.8); // R2 -> subtab-next
+    fixture.setButton(7, false, 0);
+
+    fixture.press(12);
     fixture.press(13);
-    expect(fixture.current()).toBe(bottom);
-    fixture.press(13);
-    expect(fixture.current()).toBe(close);
-    fixture.press(1); // B: the dialog gets Escape, not a workspace pane move.
-    expect(escaped).toHaveBeenCalledOnce();
-    expect(fixture.current()).toBe(close);
-    fixture.press(0);
-    expect(closeClicked).toHaveBeenCalledOnce();
-  });
-
-  it("uses X for the composer and Select for the thread list", async () => {
-    using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const composer = fixture.area("composer", 2);
-    fixture.area("panel", 3);
-    fixture.press(9);
-
-    fixture.press(2); // X: reply.
-    await vi.waitFor(() => expect(fixture.current()).toBe(composer.control));
-    fixture.press(8); // Select: thread list.
-    await vi.waitFor(() => expect(fixture.current()).toBe(sidebar.control));
-  });
-
-  it("reopens a collapsed sidebar when Select is pressed", async () => {
-    using fixture = setup();
-    const sidebarShell = document.createElement("div");
-    sidebarShell.dataset.slot = "sidebar";
-    sidebarShell.dataset.state = "collapsed";
-    const sidebar = fixture.area("sidebar", 0);
-    sidebarShell.append(sidebar.element);
-    const trigger = document.createElement("button");
-    trigger.dataset.sidebar = "trigger";
-    trigger.textContent = "Toggle sidebar";
-    trigger.style.display = "block";
-    trigger.addEventListener("click", () => {
-      sidebarShell.dataset.state = "expanded";
-    });
-    const composer = fixture.area("composer", 2);
-    fixture.root.append(sidebarShell, trigger);
-
-    fixture.press(9);
+    fixture.press(14);
     fixture.press(2);
-    await vi.waitFor(() => expect(fixture.current()).toBe(composer.control));
-
-    fixture.press(8); // Select: reopens collapsed sidebar and moves focus to it.
-    await vi.waitFor(() => expect(sidebarShell.dataset.state).toBe("expanded"));
-    await vi.waitFor(() => expect(fixture.current()).toBe(sidebar.control));
-  });
-
-  it("scrolls the conversation with the right stick", () => {
-    using fixture = setup();
-    const conversation = fixture.area("conversation", 0);
-    const timeline = document.createElement("div");
-    timeline.tabIndex = -1;
-    timeline.dataset.workspaceFocusDefault = "";
-    timeline.style.cssText = "display:block; height:60px; overflow-y:auto";
-    timeline.append(Object.assign(document.createElement("div"), { style: "height:500px" }));
-    conversation.element.append(timeline);
-    fixture.area("composer", 1);
-
+    fixture.press(3);
+    fixture.press(8);
+    fixture.press(1);
     fixture.press(9);
-    expect(fixture.current()).toBe(timeline);
+
+    // Rear grips: L4/L5 on top window, R4/R5 from inside the same-origin Galaxy iframe.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "F13", key: "XF86Tools", bubbles: true }),
+    );
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "F14", key: "F14", bubbles: true }));
+    frameWin.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "F15", key: "F15", bubbles: true }),
+    );
+    frameWin.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "F16", key: "F16", bubbles: true }),
+    );
+
+    fixture.moveCursor(100, 100);
+    fixture.pad.axes[2] = 0.5;
     fixture.pad.axes[3] = 1;
-    for (let i = 0; i < 20; i++) fixture.tick();
-    expect(timeline.scrollTop).toBeGreaterThan(0);
+    fixture.tick(32);
+
+    await vi.waitFor(() => expect(received.length).toBeGreaterThanOrEqual(18));
+
+    expect(received[0]).toEqual({
+      type: "sg-deck-action",
+      action: "deck-mode",
+      source: DECK_BRIDGE_SOURCE,
+      seq: 1,
+      enabled: true,
+      exclusiveBridge: true,
+    });
+    expect(received.slice(1, 17).map((msg) => msg.action)).toEqual([
+      "tab-prev",
+      "tab-next",
+      "subtab-prev",
+      "subtab-next",
+      "hotkey:du",
+      "hotkey:dd",
+      "hotkey:dl",
+      "hotkey:x",
+      "hotkey:y",
+      "hotkey:select",
+      "back",
+      "legend-toggle",
+      "hotkey:l4",
+      "hotkey:l5",
+      "hotkey:r4",
+      "hotkey:r5",
+    ]);
+    // Monotonic sequence numbers across every message.
+    for (let i = 1; i < received.length; i++) {
+      expect(received[i]!.seq).toBeGreaterThan(received[i - 1]!.seq);
+    }
+    const scrollMsg = received[17];
+    expect(scrollMsg?.action).toBe("scroll");
+    if (scrollMsg?.action === "scroll") {
+      expect(scrollMsg.dx).toBeGreaterThan(0);
+      expect(scrollMsg.dy).toBeGreaterThan(0);
+    }
   });
 
-  it("repeats a held D-pad direction within the focused pane and stops when released", () => {
+  it("scrolls a sibling T3 panel instead of posting to the Galaxy iframe when the cursor hovers the sibling", () => {
     using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const middle = document.createElement("button");
-    const bottom = document.createElement("button");
-    middle.textContent = "middle";
-    bottom.textContent = "bottom";
-    middle.style.display = "block";
-    bottom.style.display = "block";
-    sidebar.element.append(middle, bottom);
-    fixture.area("composer", 2);
-    fixture.press(9);
-    expect(fixture.current()).toBe(sidebar.control);
+    const iframe = document.createElement("iframe");
+    iframe.dataset.galaxyBoardFrame = "";
+    iframe.style.cssText = "position:fixed; left:0; top:0; width:200px; height:200px; border:0";
+    const dock = document.createElement("div");
+    dock.style.cssText =
+      "position:fixed; left:210px; top:0; width:120px; height:100px; overflow:auto";
+    dock.append(Object.assign(document.createElement("div"), { style: "height:600px" }));
+    fixture.root.append(iframe, dock);
 
-    fixture.button(13, true);
-    for (let i = 0; i < 10; i++) fixture.tick(100);
-    expect(fixture.current()).toBe(bottom);
+    const posted = vi.fn();
+    iframe.contentWindow!.addEventListener("message", posted);
 
-    fixture.button(13, false);
-    const heldAt = fixture.current();
-    for (let i = 0; i < 10; i++) fixture.tick(100);
-    expect(fixture.current()).toBe(heldAt);
+    fixture.moveCursor(250, 50);
+    fixture.pad.axes[3] = 1;
+    for (let i = 0; i < 6; i++) fixture.tick();
+
+    expect(dock.scrollTop).toBeGreaterThan(0);
+    expect(posted).not.toHaveBeenCalled();
   });
 
-  it("prefers the standard-mapping pad over a non-standard pad enumerated first", () => {
+  it("cycles subtabs with L2/R2 and toggles shell panels with hotkeys on non-Galaxy views", () => {
     using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    fixture.area("composer", 2);
+    const sidebarToggle = document.createElement("button");
+    sidebarToggle.dataset.smallScreenPanelToggle = "sidebar";
+    sidebarToggle.textContent = "Sidebar";
+    const rightPanelToggle = document.createElement("button");
+    rightPanelToggle.dataset.smallScreenPanelToggle = "rightPanel";
+    rightPanelToggle.textContent = "Right";
+    const terminalToggle = document.createElement("button");
+    terminalToggle.dataset.smallScreenPanelToggle = "terminal";
+    terminalToggle.textContent = "Terminal";
+
+    const sidebarClicks = vi.fn();
+    const rightPanelClicks = vi.fn();
+    const terminalClicks = vi.fn();
+    sidebarToggle.addEventListener("click", sidebarClicks);
+    rightPanelToggle.addEventListener("click", rightPanelClicks);
+    terminalToggle.addEventListener("click", terminalClicks);
+
+    const tabList = document.createElement("div");
+    tabList.dataset.rightPanelTabList = "";
+    tabList.setAttribute("role", "tablist");
+    const tabA = document.createElement("button");
+    tabA.setAttribute("role", "tab");
+    tabA.setAttribute("aria-selected", "true");
+    tabA.textContent = "Diff";
+    const tabB = document.createElement("button");
+    tabB.setAttribute("role", "tab");
+    tabB.setAttribute("aria-selected", "false");
+    tabB.textContent = "Files";
+    tabA.addEventListener("click", () => {
+      tabA.setAttribute("aria-selected", "true");
+      tabB.setAttribute("aria-selected", "false");
+    });
+    tabB.addEventListener("click", () => {
+      tabA.setAttribute("aria-selected", "false");
+      tabB.setAttribute("aria-selected", "true");
+    });
+    tabList.append(tabA, tabB);
+    fixture.root.append(sidebarToggle, rightPanelToggle, terminalToggle, tabList);
+
+    fixture.press(8); // Select -> toggle sidebar
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "F13", key: "F13", bubbles: true })); // L4 -> toggle sidebar
+    fixture.press(2); // X -> toggle right panel
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "F15", key: "F15", bubbles: true })); // R4 -> toggle right panel
+    fixture.press(13); // D-down -> toggle terminal
+
+    expect(sidebarClicks).toHaveBeenCalledTimes(2);
+    expect(rightPanelClicks).toHaveBeenCalledTimes(2);
+    expect(terminalClicks).toHaveBeenCalledTimes(1);
+
+    fixture.setButton(7, true, 0.9); // R2 -> next subtab
+    fixture.setButton(7, false, 0);
+    expect(tabB.getAttribute("aria-selected")).toBe("true");
+
+    fixture.setButton(6, true, 0.9); // L2 -> prev subtab
+    fixture.setButton(6, false, 0);
+    expect(tabA.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("prefers the standard-mapping pad over a non-standard raw pad enumerated first", () => {
+    using fixture = setup();
+    const sidebarToggle = document.createElement("button");
+    sidebarToggle.dataset.sidebar = "trigger";
+    sidebarToggle.textContent = "Sidebar";
+    const clicks = vi.fn();
+    sidebarToggle.addEventListener("click", clicks);
+    fixture.root.append(sidebarToggle);
+
     const raw = makePad();
     raw.id = "Valve Software Steam Controller (Vendor: 28de Product: 1205)";
     raw.mapping = "";
@@ -266,25 +343,14 @@ describe("gamepad navigation", () => {
       configurable: true,
       value: () => [raw as unknown as Gamepad, fixture.pad as unknown as Gamepad],
     });
-    raw.buttons[9] = { pressed: true, touched: true, value: 1 };
-    fixture.tick();
-    raw.buttons[9] = { pressed: false, touched: false, value: 0 };
-    fixture.tick();
-    expect(document.querySelector("#gamepad-hint")).toBeNull();
-    fixture.press(9); // Start on the standard pad in slot 1.
-    expect(fixture.current()).toBe(sidebar.control);
-    expect(sidebar.control.hasAttribute("data-gamepad-focus")).toBe(true);
-  });
-  it("removes the controller UI and scheduled frames when stopped", () => {
-    using fixture = setup();
-    fixture.area("sidebar", 0);
-    fixture.press(9);
-    expect(document.querySelector("#gamepad-legend")).not.toBeNull();
-    expect(document.querySelector("#gamepad-hint")).not.toBeNull();
 
-    fixture.stop();
-    expect(document.querySelector("#gamepad-legend")).toBeNull();
-    expect(document.querySelector("#gamepad-hint")).toBeNull();
-    expect(document.querySelector("[data-gamepad-focus]")).toBeNull();
+    raw.buttons[8] = { pressed: true, touched: true, value: 1 };
+    fixture.tick();
+    raw.buttons[8] = { pressed: false, touched: false, value: 0 };
+    fixture.tick();
+    expect(clicks).not.toHaveBeenCalled();
+
+    fixture.press(8);
+    expect(clicks).toHaveBeenCalledOnce();
   });
 });
