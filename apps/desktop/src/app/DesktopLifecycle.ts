@@ -15,8 +15,16 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
+import {
+  confirmDesktopQuitWithElectronDialog,
+  type DesktopQuitConfirmGate,
+  isQuitConfirmDisabledByEnv,
+  sharedDesktopQuitConfirmGate,
+  shouldConfirmDesktopQuit,
+} from "./DesktopQuitConfirm.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -110,6 +118,9 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 interface QuitState {
   phase: "running" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
+  isUpdateInstall: boolean;
+  isRelaunch: boolean;
+  isSignal: boolean;
 }
 
 // Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
@@ -150,6 +161,7 @@ function handleBeforeQuit(
   ) => Promise<A>,
   quit: QuitState,
   isInstallActive: () => boolean,
+  quitConfirmGate: DesktopQuitConfirmGate,
 ): void {
   if (quit.phase === "allowed") {
     void runEffect(
@@ -175,10 +187,53 @@ function handleBeforeQuit(
     );
     return;
   }
+  if (quitConfirmGate.isConfirming()) {
+    return;
+  }
+  let shouldQuitAfterShutdown = false;
   void runEffect(
     Effect.gen(function* () {
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const hostEnv = yield* Effect.serviceOption(HostProcess.Environment);
+      const alreadyQuitting = yield* Ref.get(state.quitting);
+      const preConfirmed = quitConfirmGate.consumeConfirmed();
+      const needsConfirm =
+        !preConfirmed &&
+        shouldConfirmDesktopQuit({
+          quitPhase: quit.phase,
+          isUpdateInstall: quit.isUpdateInstall || isInstallActive(),
+          isRelaunch: quit.isRelaunch,
+          isSignal: quit.isSignal,
+          envFlagDisabled: isQuitConfirmDisabledByEnv(Option.getOrUndefined(hostEnv)),
+          isAlreadyQuitting: alreadyQuitting,
+        });
+
+      if (needsConfirm) {
+        const electronDialog = yield* Effect.serviceOption(ElectronDialog.ElectronDialog);
+        const owner = yield* electronWindow.focusedMainOrFirst.pipe(
+          Effect.catchCause(() => Effect.succeedNone),
+        );
+        const outcome = yield* confirmDesktopQuitWithElectronDialog(quitConfirmGate, {
+          dialog: electronDialog,
+          owner: Option.getOrUndefined(owner),
+        });
+        if (outcome !== "confirmed") {
+          if (
+            outcome === "cancelled" &&
+            Option.isSome(owner) &&
+            !owner.value.isDestroyed() &&
+            typeof owner.value.setOpacity === "function"
+          ) {
+            owner.value.setOpacity(1);
+          }
+          yield* logLifecycleInfo("quit cancelled by user", { outcome });
+          return;
+        }
+        if (quit.phase !== "running") return;
+      }
+
+      shouldQuitAfterShutdown = true;
       yield* startWaitingForShutdown(quit);
       const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
       if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
@@ -192,6 +247,7 @@ function handleBeforeQuit(
       );
     }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
   ).finally(() => {
+    if (!shouldQuitAfterShutdown) return;
     quit.phase = "allowed";
     void runEffect(
       Effect.gen(function* () {
@@ -209,6 +265,7 @@ function quitFromSignal(
   ) => Promise<A>,
   quit: QuitState,
 ): void {
+  quit.isSignal = true;
   if (quit.phase === "waiting") {
     void runEffect(exitIfShutdownStalled(quit, signal));
     return;
@@ -229,11 +286,15 @@ function quitFromSignal(
   );
 }
 
-const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
+const make = (
+  quit: QuitState,
+  quitConfirmGate: DesktopQuitConfirmGate = sharedDesktopQuitConfirmGate,
+): DesktopLifecycle["Service"] => ({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const state = yield* DesktopState.DesktopState;
+    quit.isRelaunch = true;
     yield* logLifecycleInfo("desktop relaunch requested", { reason });
     yield* Effect.gen(function* () {
       yield* Effect.yieldNow;
@@ -287,6 +348,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       // Electron's updater owns the remaining quit/install/relaunch sequence.
       // Cancelling the following app "before-quit" event breaks that sequence,
       // most visibly on macOS where the native updater performs the relaunch.
+      quit.isUpdateInstall = true;
       quit.phase = "allowed";
       // This event is synchronous and the updater's quit proceeds as soon as
       // the listener returns, so a forked destroyAll would race the quit
@@ -309,6 +371,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
         runEffect,
         quit,
         () => environment.platform === "linux" && Effect.runSyncWith(context)(isInstallActive),
+        quitConfirmGate,
       );
     });
     yield* electronApp.on("activate", () => {
@@ -379,5 +442,11 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
 });
 
 export const layer = Layer.sync(DesktopLifecycle, () =>
-  make({ phase: "running", waitingSinceNanos: 0n }),
+  make({
+    phase: "running",
+    waitingSinceNanos: 0n,
+    isUpdateInstall: false,
+    isRelaunch: false,
+    isSignal: false,
+  }),
 );

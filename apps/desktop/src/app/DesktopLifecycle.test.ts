@@ -11,10 +11,18 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as Electron from "electron";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
+import {
+  buildQuitConfirmDialogOptions,
+  QUIT_CONFIRM_CANCEL_BUTTON_ID,
+  QUIT_CONFIRM_QUIT_BUTTON_ID,
+  sharedDesktopQuitConfirmGate,
+  SKIP_QUIT_CONFIRM_ENV_VAR,
+} from "./DesktopQuitConfirm.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -65,12 +73,31 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   onUpdated: () => Effect.void,
 });
 
-function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
+function layerElectronDialog(
+  showMessageBox: (
+    options: Electron.MessageBoxOptions,
+    owner?: Electron.BrowserWindow,
+  ) => Effect.Effect<Electron.MessageBoxReturnValue> = () =>
+    Effect.succeed({ response: QUIT_CONFIRM_QUIT_BUTTON_ID, checkboxChecked: false }),
+) {
+  return Layer.succeed(ElectronDialog.ElectronDialog, {
+    pickFolder: () => Effect.die("unexpected pickFolder"),
+    pickFiles: () => Effect.die("unexpected pickFiles"),
+    showMessageBox,
+    showMessageBoxSync: () => Effect.die("unexpected showMessageBoxSync"),
+    showErrorBox: () => Effect.die("unexpected showErrorBox"),
+  });
+}
+
+function layerElectronWindow(
+  destroyAll: Effect.Effect<void> = Effect.void,
+  focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>> = Effect.succeedNone,
+) {
   return Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected window creation"),
     main: Effect.die("unexpected main window read"),
     currentMainOrFirst: Effect.die("unexpected current window read"),
-    focusedMainOrFirst: Effect.die("unexpected focused window read"),
+    focusedMainOrFirst,
     setMain: () => Effect.void,
     clearMain: () => Effect.void,
     prepareReveal: () => Effect.succeed(false),
@@ -123,6 +150,7 @@ describe("DesktopLifecycle", () => {
 
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners)),
+        Layer.provideMerge(layerElectronDialog(() => Effect.die("unexpected quit dialog"))),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(
           layerElectronWindow(
@@ -203,6 +231,7 @@ describe("DesktopLifecycle", () => {
 
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners, quit)),
+        Layer.provideMerge(layerElectronDialog()),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow(destroyAll)),
         Layer.provideMerge(layerDesktopWindow({ flushMainWindowBounds })),
@@ -253,6 +282,7 @@ describe("DesktopLifecycle", () => {
             (options) => Deferred.succeed(relaunched, options).pipe(Effect.asVoid),
           ),
         ),
+        Layer.provideMerge(layerElectronDialog(() => Effect.die("unexpected quit dialog"))),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow()),
@@ -295,6 +325,7 @@ describe("DesktopLifecycle", () => {
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners, Effect.void, exit)),
+        Layer.provideMerge(layerElectronDialog()),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow()),
@@ -330,6 +361,285 @@ describe("DesktopLifecycle", () => {
 
           assert.deepEqual(exitCodes, [0]);
           assert.equal(prevented, 4);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "cancels user quit when Cancel is chosen and keeps app running without stacked dialogs",
+    () =>
+      Effect.gen(function* () {
+        sharedDesktopQuitConfirmGate.reset();
+        const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        const dialogShown = yield* Deferred.make<Electron.MessageBoxOptions>();
+        const dialogDecision = yield* Deferred.make<Electron.MessageBoxReturnValue>();
+        let dialogCount = 0;
+        let quitCount = 0;
+        let destroyed = false;
+        const opacities: number[] = [];
+        const fakeWindow = {
+          isDestroyed: () => false,
+          setOpacity: (opacity: number) => {
+            opacities.push(opacity);
+          },
+        } as unknown as Electron.BrowserWindow;
+
+        const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          platform: "win32",
+          isDevelopment: false,
+          appImagePath: Option.none(),
+        } as DesktopEnvironment.DesktopEnvironment["Service"]);
+
+        const layer = DesktopLifecycle.layer.pipe(
+          Layer.provideMerge(
+            layerElectronApp(
+              appListeners,
+              Effect.sync(() => {
+                quitCount += 1;
+              }),
+            ),
+          ),
+          Layer.provideMerge(
+            layerElectronDialog((options) =>
+              Effect.sync(() => {
+                dialogCount += 1;
+              }).pipe(
+                Effect.andThen(Deferred.succeed(dialogShown, options)),
+                Effect.andThen(Deferred.await(dialogDecision)),
+              ),
+            ),
+          ),
+          Layer.provideMerge(layerElectronTheme),
+          Layer.provideMerge(
+            layerElectronWindow(
+              Effect.sync(() => {
+                destroyed = true;
+              }),
+              Effect.succeedSome(fakeWindow),
+            ),
+          ),
+          Layer.provideMerge(layerDesktopWindow()),
+          Layer.provideMerge(layerEnvironment),
+          Layer.provideMerge(DesktopShutdown.layer),
+          Layer.provideMerge(DesktopState.layer),
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+            yield* lifecycle.register(Effect.succeed(false));
+
+            let prevented = 0;
+            const event = {
+              preventDefault: () => {
+                prevented += 1;
+              },
+            } as Electron.Event;
+
+            // Hammering before-quit while dialog is open must only show one dialog.
+            appListeners.get("before-quit")?.(event);
+            appListeners.get("before-quit")?.(event);
+            appListeners.get("before-quit")?.(event);
+
+            const options = yield* Deferred.await(dialogShown);
+            assert.deepEqual(options, buildQuitConfirmDialogOptions());
+            assert.equal(dialogCount, 1);
+            assert.equal(prevented, 3);
+
+            yield* Deferred.succeed(dialogDecision, {
+              response: QUIT_CONFIRM_CANCEL_BUTTON_ID,
+              checkboxChecked: false,
+            });
+            yield* Effect.promise(() => Promise.resolve());
+            yield* Effect.promise(() => Promise.resolve());
+
+            const state = yield* DesktopState.DesktopState;
+            assert.isFalse(yield* Ref.get(state.quitting));
+            assert.isFalse(destroyed);
+            assert.equal(quitCount, 0);
+            assert.deepEqual(opacities, [1]);
+          }),
+        ).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect("does not prompt twice when window close already confirmed quit", () =>
+    Effect.gen(function* () {
+      sharedDesktopQuitConfirmGate.reset();
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const quitRequested = yield* Deferred.make<void>();
+      let dialogCount = 0;
+
+      const outcome = yield* sharedDesktopQuitConfirmGate.confirmEffect(
+        () => Effect.succeed({ response: QUIT_CONFIRM_QUIT_BUTTON_ID, checkboxChecked: false }),
+        { markConfirmed: true },
+      );
+      assert.equal(outcome, "confirmed");
+
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "win32",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            appListeners,
+            Deferred.succeed(quitRequested, undefined).pipe(Effect.asVoid),
+          ),
+        ),
+        Layer.provideMerge(
+          layerElectronDialog(() =>
+            Effect.sync(() => {
+              dialogCount += 1;
+              return { response: QUIT_CONFIRM_CANCEL_BUTTON_ID, checkboxChecked: false };
+            }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register(Effect.succeed(false));
+          yield* (yield* DesktopShutdown.DesktopShutdown).markComplete;
+
+          let prevented = false;
+          appListeners.get("before-quit")?.({
+            preventDefault: () => {
+              prevented = true;
+            },
+          } as Electron.Event);
+
+          yield* Deferred.await(quitRequested);
+          assert.isTrue(prevented);
+          assert.equal(dialogCount, 0);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("skips quit confirmation when SWARM_GALAXY_SKIP_QUIT_CONFIRM=1", () =>
+    Effect.gen(function* () {
+      sharedDesktopQuitConfirmGate.reset();
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const quitRequested = yield* Deferred.make<void>();
+      let dialogCount = 0;
+
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "win32",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            appListeners,
+            Deferred.succeed(quitRequested, undefined).pipe(Effect.asVoid),
+          ),
+        ),
+        Layer.provideMerge(
+          layerElectronDialog(() =>
+            Effect.sync(() => {
+              dialogCount += 1;
+              return { response: QUIT_CONFIRM_CANCEL_BUTTON_ID, checkboxChecked: false };
+            }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register(Effect.succeed(false));
+          yield* (yield* DesktopShutdown.DesktopShutdown).markComplete;
+
+          appListeners.get("before-quit")?.({ preventDefault: () => {} } as Electron.Event);
+          yield* Deferred.await(quitRequested);
+          assert.equal(dialogCount, 0);
+        }),
+      ).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.Environment, {
+          [SKIP_QUIT_CONFIRM_ENV_VAR]: "1",
+        }),
+      );
+    }),
+  );
+
+  it.effect("lets SIGTERM exit without showing a quit confirmation dialog", () =>
+    Effect.gen(function* () {
+      sharedDesktopQuitConfirmGate.reset();
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const quitRequested = yield* Deferred.make<void>();
+      let dialogCount = 0;
+
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "linux",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            appListeners,
+            Deferred.succeed(quitRequested, undefined).pipe(Effect.asVoid),
+          ),
+        ),
+        Layer.provideMerge(
+          layerElectronDialog(() =>
+            Effect.sync(() => {
+              dialogCount += 1;
+              return { response: QUIT_CONFIRM_CANCEL_BUTTON_ID, checkboxChecked: false };
+            }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          const beforeCount = process.listeners("SIGTERM").length;
+          yield* lifecycle.register(Effect.succeed(false));
+          yield* (yield* DesktopShutdown.DesktopShutdown).markComplete;
+
+          const registeredListener = process.listeners("SIGTERM")[beforeCount];
+          assert.isDefined(registeredListener);
+          registeredListener?.("SIGTERM");
+
+          yield* Deferred.await(quitRequested);
+
+          let prevented = false;
+          appListeners.get("before-quit")?.({
+            preventDefault: () => {
+              prevented = true;
+            },
+          } as Electron.Event);
+
+          assert.isFalse(prevented);
+          assert.equal(dialogCount, 0);
         }),
       ).pipe(Effect.provide(layer));
     }),

@@ -3,15 +3,29 @@ import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
-import { ChevronLeftIcon, ListIcon, PlusIcon, XIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import {
+  ArrowLeftToLineIcon,
+  ChevronLeftIcon,
+  ExternalLinkIcon,
+  ListIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useUiStateStore } from "../../uiStateStore";
-import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { GalaxyChatView } from "./GalaxyChatView";
 import {
   deriveThreadStatusKind,
@@ -20,9 +34,158 @@ import {
   GalaxyThreadList,
   ThreadStatusDot,
 } from "./GalaxyThreadList";
+import { buildGalaxyThemeStyle, useGalaxyTheme } from "./galaxyTheme";
+import "./galaxyTheme.css";
 import { GalaxyTtsControls } from "./GalaxyTtsControls";
 import { speakText } from "./galaxyTts";
 import { useGalaxyViewState } from "./galaxyViewState";
+
+export const GALAXY_CHAT_DOCK_STORAGE_KEY = "galaxy.dock.chat";
+
+const MIN_DOCK_WIDTH_PX = 300;
+const MIN_FLOAT_HEIGHT_PX = 240;
+const VIEWPORT_MARGIN_PX = 16;
+const SNAP_DOCK_LEFT_PX = 16;
+const DRAG_THRESHOLD_PX = 5;
+const DOCKED_MAX_WIDTH_RATIO = 0.6;
+const DEFAULT_DOCK_WIDTH_PX = 400;
+const DEFAULT_FLOAT_OFFSET_PX = 48;
+const DEFAULT_FLOAT_HEIGHT_RATIO = 0.72;
+
+export interface GalaxyChatDockGeometry {
+  readonly open?: boolean;
+  readonly float: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+interface ViewportSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+interface DragSession {
+  readonly kind: "move" | "resize";
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startY: number;
+  readonly originLeft: number;
+  readonly originTop: number;
+  readonly originW: number;
+  readonly originH: number;
+  readonly startedFloating: boolean;
+  moved: boolean;
+}
+
+const SERVER_VIEWPORT: ViewportSize = { width: 1440, height: 900 };
+let cachedViewport: ViewportSize = SERVER_VIEWPORT;
+
+function getViewportSnapshot(): ViewportSize {
+  if (typeof window === "undefined") return SERVER_VIEWPORT;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  if (cachedViewport.width !== width || cachedViewport.height !== height) {
+    cachedViewport = { width, height };
+  }
+  return cachedViewport;
+}
+
+function getViewportServerSnapshot(): ViewportSize {
+  return SERVER_VIEWPORT;
+}
+
+function subscribeViewport(callback: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("resize", callback);
+  return () => window.removeEventListener("resize", callback);
+}
+
+function clamp(value: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, value));
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function getDefaultDockGeometry(): GalaxyChatDockGeometry {
+  const vh = typeof window !== "undefined" ? window.innerHeight : SERVER_VIEWPORT.height;
+  return {
+    float: false,
+    x: DEFAULT_FLOAT_OFFSET_PX,
+    y: DEFAULT_FLOAT_OFFSET_PX,
+    w: DEFAULT_DOCK_WIDTH_PX,
+    h: Math.max(MIN_FLOAT_HEIGHT_PX, Math.round(vh * DEFAULT_FLOAT_HEIGHT_RATIO)),
+  };
+}
+
+function loadDockGeometry(): GalaxyChatDockGeometry {
+  const fallback = getDefaultDockGeometry();
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(GALAXY_CHAT_DOCK_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object") return fallback;
+    return {
+      ...(typeof parsed.open === "boolean" ? { open: parsed.open } : {}),
+      float: typeof parsed.float === "boolean" ? parsed.float : fallback.float,
+      x: isFiniteNumber(parsed.x) ? parsed.x : fallback.x,
+      y: isFiniteNumber(parsed.y) ? parsed.y : fallback.y,
+      w: isFiniteNumber(parsed.w) ? parsed.w : fallback.w,
+      h: isFiniteNumber(parsed.h) ? parsed.h : fallback.h,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveDockGeometry(geom: GalaxyChatDockGeometry): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(GALAXY_CHAT_DOCK_STORAGE_KEY, JSON.stringify(geom));
+  } catch {
+    // Ignore storage failures in private browsing or restricted contexts.
+  }
+}
+
+function maxDockedWidthFor(vw: number): number {
+  const minW = Math.min(MIN_DOCK_WIDTH_PX, vw);
+  if (vw < 640) return vw;
+  return Math.max(minW, Math.min(vw - VIEWPORT_MARGIN_PX, Math.round(vw * DOCKED_MAX_WIDTH_RATIO)));
+}
+
+function clampFloatingGeometry(
+  geom: GalaxyChatDockGeometry,
+  viewport: ViewportSize,
+): GalaxyChatDockGeometry {
+  const minW = Math.min(MIN_DOCK_WIDTH_PX, viewport.width);
+  const maxW = Math.max(minW, viewport.width - VIEWPORT_MARGIN_PX);
+  const minH = Math.min(MIN_FLOAT_HEIGHT_PX, viewport.height);
+  const maxH = Math.max(minH, viewport.height - VIEWPORT_MARGIN_PX);
+  const w = clamp(Math.round(geom.w), minW, maxW);
+  const h = clamp(Math.round(geom.h), minH, maxH);
+  const x = clamp(Math.round(geom.x), 0, Math.max(0, viewport.width - w));
+  const y = clamp(Math.round(geom.y), 0, Math.max(0, viewport.height - h));
+  return { ...geom, float: true, x, y, w, h };
+}
+
+function clampDockedWidth(width: number, vw: number): number {
+  const minW = Math.min(MIN_DOCK_WIDTH_PX, vw);
+  return clamp(Math.round(width), minW, maxDockedWidthFor(vw));
+}
+
+function releaseCaptureSafely(target: HTMLElement, pointerId: number): void {
+  try {
+    if (target.hasPointerCapture(pointerId)) {
+      target.releasePointerCapture(pointerId);
+    }
+  } catch {
+    // Ignore capture release errors if the pointer already ended.
+  }
+}
 
 export interface GalaxyChatDockProps {
   /** Floats over the board, so a small screen's board does not reflow around the chat. */
@@ -39,9 +202,8 @@ export interface GalaxyChatDockProps {
 }
 
 /**
- * Compact, self-contained Chat + Threads panel living inside the Galaxy Chat menu.
- * Replaces the legacy T3 ChatView/sidebar dock with fast thread switching, live status,
- * model selection, and model speed controls.
+ * Gravity Engine Chat + Threads panel docked on the left edge with full pop-out, drag,
+ * snap-to-left-dock, resize, and overlay scrim behavior matching `galaxy_ui/docks.js`.
  */
 export function GalaxyChatDock({
   overlay,
@@ -51,6 +213,14 @@ export function GalaxyChatDock({
   onLatestAssistantText,
 }: GalaxyChatDockProps) {
   const gt = useGT();
+  const theme = useGalaxyTheme();
+  const themeStyle = buildGalaxyThemeStyle(theme);
+  const viewport = useSyncExternalStore(
+    subscribeViewport,
+    getViewportSnapshot,
+    getViewportServerSnapshot,
+  );
+
   const [view, updateView] = useGalaxyViewState();
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -63,6 +233,12 @@ export function GalaxyChatDock({
   const [showThreads, setShowThreads] = useState(false);
   const [draftMode, setDraftMode] = useState(false);
   const [latestAssistantText, setLatestAssistantText] = useState<string | null>(null);
+  const [geom, setGeom] = useState<GalaxyChatDockGeometry>(() => loadDockGeometry());
+  const [snapToLeft, setSnapToLeft] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
+
+  const asideRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<DragSession | null>(null);
 
   const handleSpeakMessage = (text: string) => {
     void speakText(text, { force: true });
@@ -101,6 +277,202 @@ export function GalaxyChatDock({
     projects[0] ??
     null;
 
+  const floatingLayout = geom.float ? clampFloatingGeometry(geom, viewport) : null;
+  const dockedWidth = clampDockedWidth(geom.w, viewport.width);
+
+  const handleClose = () => {
+    saveDockGeometry({ ...geom, open: false });
+    onClose();
+  };
+
+  const handleToggleFloat = () => {
+    if (geom.float) {
+      const next: GalaxyChatDockGeometry = { ...geom, open: true, float: false };
+      setGeom(next);
+      saveDockGeometry(next);
+      return;
+    }
+    const nextX = geom.x < SNAP_DOCK_LEFT_PX ? DEFAULT_FLOAT_OFFSET_PX : geom.x;
+    const nextY = geom.y < 8 ? DEFAULT_FLOAT_OFFSET_PX : geom.y;
+    const next = clampFloatingGeometry(
+      {
+        ...geom,
+        open: true,
+        float: true,
+        x: nextX,
+        y: nextY,
+        h:
+          geom.h >= MIN_FLOAT_HEIGHT_PX
+            ? geom.h
+            : Math.max(
+                MIN_FLOAT_HEIGHT_PX,
+                Math.round(viewport.height * DEFAULT_FLOAT_HEIGHT_RATIO),
+              ),
+      },
+      viewport,
+    );
+    setGeom(next);
+    saveDockGeometry(next);
+  };
+
+  const handleHeaderPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, select, textarea, [role='button']")) return;
+    const aside = asideRef.current;
+    if (!aside) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const rect = aside.getBoundingClientRect();
+    dragRef.current = {
+      kind: "move",
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: rect.left,
+      originTop: rect.top,
+      originW: rect.width,
+      originH: rect.height,
+      startedFloating: geom.float,
+      moved: false,
+    };
+  };
+
+  const computeDraggedGeometry = (
+    session: DragSession,
+    clientX: number,
+    clientY: number,
+  ): { readonly next: GalaxyChatDockGeometry; readonly rawLeft: number } => {
+    const dx = clientX - session.startX;
+    const dy = clientY - session.startY;
+    const rawLeft = session.originLeft + dx;
+    const targetH = session.startedFloating
+      ? session.originH
+      : Math.max(
+          MIN_FLOAT_HEIGHT_PX,
+          geom.h >= MIN_FLOAT_HEIGHT_PX
+            ? geom.h
+            : Math.round(viewport.height * DEFAULT_FLOAT_HEIGHT_RATIO),
+        );
+    const next = clampFloatingGeometry(
+      {
+        ...geom,
+        open: true,
+        float: true,
+        x: rawLeft,
+        y: session.originTop + dy,
+        w: session.originW,
+        h: targetH,
+      },
+      viewport,
+    );
+    return { next, rawLeft };
+  };
+
+  const handleHeaderPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const session = dragRef.current;
+    if (!session || session.kind !== "move" || session.pointerId !== event.pointerId) return;
+    const dx = event.clientX - session.startX;
+    const dy = event.clientY - session.startY;
+    if (!session.moved && Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD_PX) return;
+    session.moved = true;
+
+    const { next, rawLeft } = computeDraggedGeometry(session, event.clientX, event.clientY);
+    setSnapToLeft(rawLeft < SNAP_DOCK_LEFT_PX || next.x < SNAP_DOCK_LEFT_PX);
+    setGeom(next);
+  };
+
+  const handleHeaderPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const session = dragRef.current;
+    if (!session || session.kind !== "move" || session.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    releaseCaptureSafely(event.currentTarget, event.pointerId);
+    setSnapToLeft(false);
+    if (!session.moved) return;
+
+    const { next, rawLeft } = computeDraggedGeometry(session, event.clientX, event.clientY);
+    const rectLeft = asideRef.current?.getBoundingClientRect().left ?? next.x;
+    const shouldDock =
+      rawLeft < SNAP_DOCK_LEFT_PX || next.x < SNAP_DOCK_LEFT_PX || rectLeft < SNAP_DOCK_LEFT_PX;
+    const committed: GalaxyChatDockGeometry = shouldDock ? { ...next, float: false } : next;
+    setGeom(committed);
+    saveDockGeometry(committed);
+  };
+
+  const handleGripPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const aside = asideRef.current;
+    if (!aside) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setIsResizing(true);
+    const rect = aside.getBoundingClientRect();
+    dragRef.current = {
+      kind: "resize",
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: rect.left,
+      originTop: rect.top,
+      originW: rect.width,
+      originH: rect.height,
+      startedFloating: geom.float,
+      moved: false,
+    };
+  };
+
+  const computeResizedGeometry = (
+    session: DragSession,
+    clientX: number,
+    clientY: number,
+  ): GalaxyChatDockGeometry => {
+    const dx = clientX - session.startX;
+    const dy = clientY - session.startY;
+    if (session.startedFloating) {
+      return clampFloatingGeometry(
+        {
+          ...geom,
+          open: true,
+          float: true,
+          x: session.originLeft,
+          y: session.originTop,
+          w: session.originW + dx,
+          h: session.originH + dy,
+        },
+        viewport,
+      );
+    }
+    return {
+      ...geom,
+      open: true,
+      float: false,
+      w: clampDockedWidth(session.originW + dx, viewport.width),
+    };
+  };
+
+  const handleGripPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const session = dragRef.current;
+    if (!session || session.kind !== "resize" || session.pointerId !== event.pointerId) return;
+    session.moved = true;
+    setGeom(computeResizedGeometry(session, event.clientX, event.clientY));
+  };
+
+  const handleGripPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const session = dragRef.current;
+    if (!session || session.kind !== "resize" || session.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    releaseCaptureSafely(event.currentTarget, event.pointerId);
+    setIsResizing(false);
+    if (!session.moved) return;
+
+    const committed = computeResizedGeometry(session, event.clientX, event.clientY);
+    setGeom(committed);
+    saveDockGeometry(committed);
+  };
+
   const handleSelectThread = (threadKey: string) => {
     setDraftMode(false);
     setShowThreads(false);
@@ -130,93 +502,247 @@ export function GalaxyChatDock({
       <GalaxyTtsControls latestAssistantText={latestAssistantText} />
     );
 
-  return (
-    <aside
-      aria-label={gt({ context: "sidebar with a chat thread" })`Chat`}
-      data-galaxy-chat-dock=""
-      className={cn(
-        "flex min-h-0 w-[26rem] max-w-full shrink-0 flex-col overflow-hidden border-l border-border bg-background max-sm:border-l-0",
-        overlay && "absolute inset-y-0 right-0 z-10 shadow-xl max-sm:top-0",
-      )}
-      style={{
+  const geomStyle: CSSProperties = floatingLayout
+    ? {
+        position: "fixed",
+        left: `${floatingLayout.x}px`,
+        top: `${floatingLayout.y}px`,
+        bottom: "auto",
+        width: `${floatingLayout.w}px`,
+        height: `${floatingLayout.h}px`,
+        zIndex: 50,
+        borderWidth: "1px",
+        borderStyle: "solid",
+        borderColor: "var(--line-strong)",
+      }
+    : {
+        left: 0,
+        top: 0,
+        width: `${dockedWidth}px`,
+        height: "100%",
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
-      }}
-    >
-      {/* Compact single-row header */}
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 px-2">
-        <Button
-          variant={showThreads ? "secondary" : "ghost-muted"}
-          size="icon-sm"
-          aria-label={showThreads ? gt`Back to chat` : gt`Show chats`}
-          aria-pressed={showThreads}
-          onClick={() => setShowThreads((prev) => !prev)}
-          data-galaxy-toggle-threads=""
-        >
-          {showThreads ? <ChevronLeftIcon /> : <ListIcon />}
-        </Button>
+      };
 
-        <button
-          type="button"
-          onClick={() => setShowThreads((prev) => !prev)}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs font-medium text-foreground hover:bg-muted/60"
+  const gripStyle: CSSProperties = floatingLayout
+    ? {
+        top: "auto",
+        bottom: 0,
+        right: 0,
+        width: "16px",
+        height: "16px",
+        cursor: "nwse-resize",
+      }
+    : {
+        top: 0,
+        bottom: 0,
+        right: 0,
+        width: "6px",
+        height: "auto",
+        cursor: "ew-resize",
+      };
+
+  const isFloating = floatingLayout !== null;
+  const showScrim = overlay && !isFloating;
+  const toggleThreadsLabel = showThreads ? gt`Back to chat` : gt`Show chats`;
+  const toggleFloatLabel = isFloating ? gt`Dock on the left` : gt`Pop out into a movable window`;
+
+  return (
+    <>
+      {showScrim ? (
+        <div
+          // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock scrim classes are defined in ./galaxyTheme.css
+          className="ge-theme-root ge-dock-scrim absolute inset-0"
+          data-ge-theme={theme.id}
+          data-galaxy-dock-scrim=""
+          aria-hidden="true"
+          style={themeStyle}
+          onClick={handleClose}
+          onPointerDown={(event) => event.stopPropagation()}
+          onWheel={(event) => event.stopPropagation()}
+        />
+      ) : null}
+
+      <aside
+        ref={asideRef}
+        aria-label={gt({ context: "sidebar with a chat thread" })`Chat`}
+        data-galaxy-chat-dock=""
+        data-ge-theme={theme.id}
+        data-galaxy-dock-floating={isFloating ? "true" : "false"}
+        data-galaxy-dock-snap={snapToLeft ? "true" : undefined}
+        className={cn(
+          // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock shell classes are defined in ./galaxyTheme.css
+          "ge-theme-root ge-dock flex min-h-0 max-w-full shrink-0 flex-col overflow-hidden",
+          isFloating
+            ? // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock.floating selector is defined in ./galaxyTheme.css
+              "floating fixed z-50"
+            : overlay
+              ? "absolute inset-y-0 left-0 z-40 border-r"
+              : "relative left-0 top-0 h-full border-r",
+        )}
+        style={{ ...themeStyle, ...geomStyle }}
+      >
+        {/* Draggable header bar */}
+        <div
+          // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-head selector is defined in ./galaxyTheme.css
+          className="ge-dock-head flex h-10 shrink-0 cursor-move select-none touch-none items-center gap-1 px-2"
+          onPointerDown={handleHeaderPointerDown}
+          onPointerMove={handleHeaderPointerMove}
+          onPointerUp={handleHeaderPointerUp}
+          onPointerCancel={handleHeaderPointerUp}
         >
+          <SharedTooltipTrigger
+            side="bottom"
+            label={toggleThreadsLabel}
+            render={
+              <button
+                type="button"
+                // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
+                className="ge-dock-btn inline-flex size-7 shrink-0 items-center justify-center"
+                aria-label={toggleThreadsLabel}
+                aria-pressed={showThreads}
+                data-active={showThreads ? "true" : undefined}
+                onClick={() => setShowThreads((prev) => !prev)}
+                data-galaxy-toggle-threads=""
+              >
+                {showThreads ? (
+                  <ChevronLeftIcon className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ListIcon className="size-3.5" aria-hidden="true" />
+                )}
+              </button>
+            }
+          />
+
+          <button
+            type="button"
+            onClick={() => setShowThreads((prev) => !prev)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs font-medium text-foreground hover:bg-accent"
+          >
+            {showThreads ? (
+              <span className="truncate">
+                {gt`Chats`} ({threads.length})
+              </span>
+            ) : selected ? (
+              <>
+                <ThreadStatusDot status={deriveThreadStatusKind(selected)} />
+                <span className="truncate">{formatGalaxyThreadLabel(selected, environments)}</span>
+              </>
+            ) : (
+              <span className="truncate text-muted-foreground">{gt`New chat`}</span>
+            )}
+          </button>
+
+          <SharedTooltipTrigger
+            side="bottom"
+            label={gt`New chat`}
+            render={
+              <button
+                type="button"
+                // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
+                className="ge-dock-btn inline-flex size-7 shrink-0 items-center justify-center"
+                aria-label={gt`New chat`}
+                onClick={handleNewChat}
+                data-galaxy-header-new-chat=""
+              >
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+              </button>
+            }
+          />
+
+          {resolvedHeaderSlot ? (
+            <div className="flex shrink-0 items-center" data-galaxy-header-slot="">
+              {resolvedHeaderSlot}
+            </div>
+          ) : null}
+
+          <SharedTooltipTrigger
+            side="bottom"
+            label={toggleFloatLabel}
+            render={
+              <button
+                type="button"
+                // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
+                className="ge-dock-btn inline-flex h-7 shrink-0 items-center gap-1 px-1.5 text-3xs font-bold tracking-wider uppercase"
+                aria-label={toggleFloatLabel}
+                aria-pressed={isFloating}
+                data-galaxy-dock-float=""
+                onClick={handleToggleFloat}
+              >
+                {isFloating ? (
+                  <>
+                    <ArrowLeftToLineIcon className="size-3 shrink-0" aria-hidden="true" />
+                    <span>{gt`DOCK`}</span>
+                  </>
+                ) : (
+                  <>
+                    <ExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
+                    <span>{gt`POP OUT`}</span>
+                  </>
+                )}
+              </button>
+            }
+          />
+
+          <SharedTooltipTrigger
+            side="bottom"
+            label={gt`Close chat`}
+            render={
+              <button
+                type="button"
+                // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
+                className="ge-dock-btn inline-flex size-7 shrink-0 items-center justify-center"
+                aria-label={gt`Close chat`}
+                data-galaxy-dock-close=""
+                onClick={handleClose}
+              >
+                <XIcon className="size-3.5" aria-hidden="true" />
+              </button>
+            }
+          />
+        </div>
+
+        {/* Body: either scrollable Thread List or active Chat View */}
+        {/* oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-body selector is defined in ./galaxyTheme.css */}
+        <div className="ge-dock-body flex min-h-0 flex-1 flex-col overflow-hidden">
           {showThreads ? (
-            <span className="truncate">
-              {gt`Chats`} ({threads.length})
-            </span>
-          ) : selected ? (
-            <>
-              <ThreadStatusDot status={deriveThreadStatusKind(selected)} />
-              <span className="truncate">{formatGalaxyThreadLabel(selected, environments)}</span>
-            </>
+            <GalaxyThreadList
+              threads={threads}
+              environments={environments}
+              selectedThreadKey={selectedKey}
+              isDraftSelected={draftMode}
+              sortOrder={sortOrder}
+              onSelectThread={handleSelectThread}
+              onNewChat={handleNewChat}
+            />
           ) : (
-            <span className="truncate text-muted-foreground">{gt`New chat`}</span>
+            <GalaxyChatView
+              thread={selected}
+              environmentId={selected?.environmentId ?? fallbackEnvironmentId}
+              defaultProjectId={defaultProject?.id ?? null}
+              onThreadCreated={handleThreadCreated}
+              onLatestAssistantText={handleLatestAssistantText}
+              onSpeakMessage={handleSpeakMessage}
+            />
           )}
-        </button>
+        </div>
 
-        <Button
-          variant="ghost-muted"
-          size="icon-sm"
-          aria-label={gt`New chat`}
-          onClick={handleNewChat}
-          data-galaxy-header-new-chat=""
-        >
-          <PlusIcon />
-        </Button>
-
-        {resolvedHeaderSlot ? (
-          <div className="flex shrink-0 items-center" data-galaxy-header-slot="">
-            {resolvedHeaderSlot}
-          </div>
-        ) : null}
-
-        <Button variant="ghost-muted" size="icon-sm" aria-label={gt`Close`} onClick={onClose}>
-          <XIcon />
-        </Button>
-      </div>
-
-      {/* Body: either scrollable Thread List or active Chat View */}
-      {showThreads ? (
-        <GalaxyThreadList
-          threads={threads}
-          environments={environments}
-          selectedThreadKey={selectedKey}
-          isDraftSelected={draftMode}
-          sortOrder={sortOrder}
-          onSelectThread={handleSelectThread}
-          onNewChat={handleNewChat}
+        {/* Resize grip: bottom-right corner when floating, right edge when docked */}
+        <div
+          role="separator"
+          aria-orientation={isFloating ? "horizontal" : "vertical"}
+          aria-label={isFloating ? gt`Resize chat window` : gt`Resize chat panel`}
+          data-galaxy-dock-grip=""
+          data-dragging={isResizing ? "true" : undefined}
+          // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-grip selector is defined in ./galaxyTheme.css
+          className="ge-dock-grip touch-none"
+          style={gripStyle}
+          onPointerDown={handleGripPointerDown}
+          onPointerMove={handleGripPointerMove}
+          onPointerUp={handleGripPointerUp}
+          onPointerCancel={handleGripPointerUp}
         />
-      ) : (
-        <GalaxyChatView
-          thread={selected}
-          environmentId={selected?.environmentId ?? fallbackEnvironmentId}
-          defaultProjectId={defaultProject?.id ?? null}
-          onThreadCreated={handleThreadCreated}
-          onLatestAssistantText={handleLatestAssistantText}
-          onSpeakMessage={handleSpeakMessage}
-        />
-      )}
-    </aside>
+      </aside>
+    </>
   );
 }
