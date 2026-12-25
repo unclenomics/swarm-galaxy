@@ -372,17 +372,17 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  right: -3px;
-  width: 6px;
-  z-index: 45;
-  cursor: col-resize;
+  right: 0;
+  width: 8px;
+  z-index: 60;
+  cursor: ew-resize;
   background: transparent;
   touch-action: none;
 }
 
 .ge-dock[data-side="right"] > .ge-dock-grip {
   right: auto;
-  left: -3px;
+  left: 0;
 }
 
 .ge-dock-grip::after {
@@ -390,16 +390,175 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 2px;
+  right: 0;
   width: 2px;
   background: transparent;
   transition: background-color 120ms ease;
+}
+
+.ge-dock[data-side="right"] > .ge-dock-grip::after {
+  right: auto;
+  left: 0;
 }
 
 .ge-dock-grip:hover::after,
 .ge-dock-grip.dragging::after,
 .ge-dock-grip[data-dragging="true"]::after {
   background: var(--th-accent);
+}
+
+/* Floating dock multi-edge and corner resize handles */
+
+.ge-dock.floating > .ge-dock-resize {
+  position: absolute;
+  z-index: 60;
+  background: transparent;
+  touch-action: none;
+}
+
+.ge-dock.floating > .ge-dock-resize-e {
+  top: 40px;
+  bottom: 24px;
+  right: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.ge-dock.floating > .ge-dock-resize-e::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.ge-dock.floating > .ge-dock-resize-w {
+  top: 40px;
+  bottom: 20px;
+  left: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.ge-dock.floating > .ge-dock-resize-w::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.ge-dock.floating > .ge-dock-resize-s {
+  left: 20px;
+  right: 24px;
+  bottom: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.ge-dock.floating > .ge-dock-resize-s::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.ge-dock.floating > .ge-dock-resize-e:hover::after,
+.ge-dock.floating > .ge-dock-resize-e[data-dragging="true"]::after,
+.ge-dock.floating > .ge-dock-resize-w:hover::after,
+.ge-dock.floating > .ge-dock-resize-w[data-dragging="true"]::after,
+.ge-dock.floating > .ge-dock-resize-s:hover::after,
+.ge-dock.floating > .ge-dock-resize-s[data-dragging="true"]::after {
+  background: var(--th-accent);
+}
+
+.ge-dock.floating > .ge-dock-resize-sw {
+  left: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  z-index: 65;
+  cursor: nesw-resize;
+}
+
+.ge-dock.floating > .ge-dock-resize-sw::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  width: 10px;
+  height: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--ink-muted) 45%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--ink-muted) 45%, transparent);
+  transition: border-color 120ms ease;
+}
+
+.ge-dock.floating > .ge-dock-resize-sw:hover::after,
+.ge-dock.floating > .ge-dock-resize-sw[data-dragging="true"]::after {
+  border-left-color: var(--brass-hi);
+  border-bottom-color: var(--brass-hi);
+}
+
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se {
+  top: auto;
+  bottom: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  z-index: 65;
+  cursor: nwse-resize;
+}
+
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  background: color-mix(in srgb, var(--bg-surface-2) 55%, transparent);
+  transition: background-color 120ms ease;
+}
+
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  width: auto;
+  clip-path: polygon(100% 12%, 100% 100%, 12% 100%);
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 2.5px,
+    color-mix(in srgb, var(--ink-muted) 72%, transparent) 2.5px 4px,
+    transparent 4px 6.5px
+  );
+  transition: background 120ms ease;
+}
+
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se:hover::before,
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se[data-dragging="true"]::before {
+  background: var(--brass-tint);
+}
+
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se:hover::after,
+.ge-dock.floating > .ge-dock-grip.ge-dock-resize-se[data-dragging="true"]::after {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 2.5px,
+    var(--brass-hi) 2.5px 4.2px,
+    transparent 4.2px 6.5px
+  );
 }
 
 /* === Mission-Control Readouts, Labels & Status === */
@@ -670,4 +829,138 @@
 .ge-thread-row:focus-visible {
   outline: 1px solid var(--th-accent);
   outline-offset: -1px;
+}
+
+/* === Retro-Console FPS Telemetry Pill & Collapsed Chip === */
+
+.ge-fps-pill {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--ge-r-sharp);
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg-deck) 90%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--ink-primary);
+  font-family: var(--ge-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+  box-shadow:
+    0 2px 8px color-mix(in srgb, var(--n-0) 55%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--n-88) 7%, transparent);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.ge-fps-pill:hover {
+  border-color: var(--accent-50);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+}
+
+.ge-fps-pill:focus-visible {
+  outline: 1px solid var(--th-accent);
+  outline-offset: 1px;
+}
+
+.ge-fps-led {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ink-muted);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--n-0) 72%, transparent);
+}
+
+.ge-fps-led[data-fps-tone="good"] {
+  background: var(--good-65);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--n-0) 65%, transparent),
+    0 0 6px color-mix(in srgb, var(--good-65) 60%, transparent);
+}
+
+.ge-fps-led[data-fps-tone="warn"] {
+  background: var(--accent-65);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--n-0) 65%, transparent),
+    0 0 6px color-mix(in srgb, var(--accent-65) 60%, transparent);
+}
+
+.ge-fps-led[data-fps-tone="alarm"] {
+  background: var(--alarm-65);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--n-0) 65%, transparent),
+    0 0 6px color-mix(in srgb, var(--alarm-65) 65%, transparent);
+}
+
+.ge-fps-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  margin-left: 1px;
+  transition: color 120ms ease;
+}
+
+.ge-fps-pill:hover .ge-fps-dismiss {
+  color: var(--ink-primary);
+}
+
+.ge-fps-chip {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--ge-r-sharp);
+  border: 1px solid var(--line-default);
+  background: color-mix(in srgb, var(--bg-well) 82%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--ink-muted);
+  font-family: var(--ge-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  cursor: pointer;
+  opacity: 0.68;
+  transition:
+    opacity 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.ge-fps-chip:hover,
+.ge-fps-chip:focus-visible {
+  opacity: 1;
+  border-color: var(--accent-50);
+  background: var(--bg-surface);
+  color: var(--brass-hi);
+}
+
+.ge-fps-chip:focus-visible {
+  outline: 1px solid var(--th-accent);
+  outline-offset: 1px;
 }
