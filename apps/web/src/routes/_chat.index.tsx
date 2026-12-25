@@ -9,6 +9,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
+import { resolveIndexGalaxyLanding } from "../components/galaxy/galaxyShell";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -45,6 +46,7 @@ function ChatIndexRouteView() {
 }
 
 function IndexDraftLanding() {
+  const { environments } = useEnvironments();
   const projects = useProjects();
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
@@ -56,6 +58,7 @@ function IndexDraftLanding() {
   // Read at effect time; this page can stay mounted while the router is already navigating away.
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
+  const galaxyRedirectedRef = useRef(false);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
   // A linked machine's cache can beat primary discovery. Bound the wait in case
@@ -68,7 +71,30 @@ function IndexDraftLanding() {
     !primaryHasSnapshot &&
     (starting || phase === "connected") &&
     expectsPrimaryEnvironment();
-  const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
+  const awaitingGalaxyConfig =
+    (primary === null && expectsPrimaryEnvironment()) ||
+    (primary !== null && primary.serverConfig === null && (starting || phase === "connected")) ||
+    environments.some(
+      (entry) => connected.includes(entry.environmentId) && entry.serverConfig === null,
+    );
+  const timedOut = useDeadlinePassed(waitingForPrimary || awaitingGalaxyConfig ? deadline : null);
+
+  const galaxyLanding = resolveIndexGalaxyLanding({
+    environments,
+    connectedEnvironmentIds: connected,
+    primary,
+    expectsPrimary: expectsPrimaryEnvironment(),
+    timedOut,
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lands on the Galaxy board by default when an active environment advertises galaxyBoard
+  useEffect(() => {
+    if (galaxyLanding !== "galaxy" || galaxyRedirectedRef.current || !isStillOnIndex()) {
+      return;
+    }
+    galaxyRedirectedRef.current = true;
+    void router.navigate({ to: "/galaxy", replace: true });
+  }, [galaxyLanding, router]);
 
   const homeProject = pickHomeProject({
     projects,
@@ -76,13 +102,19 @@ function IndexDraftLanding() {
     connectedEnvironmentIds: connected,
     primary,
   });
-  const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
+  const mostRecentProject =
+    galaxyLanding !== "draft" || (waitingForPrimary && !timedOut) ? null : homeProject;
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (
+      galaxyLanding !== "draft" ||
+      mostRecentProject === null ||
+      startedAttemptRef.current === attempt ||
+      !isStillOnIndex()
+    ) {
       return;
     }
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
@@ -99,7 +131,11 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, galaxyLanding, handleNewThread, mostRecentProject]);
+
+  if (galaxyLanding !== "draft") {
+    return null;
+  }
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

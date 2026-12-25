@@ -165,12 +165,13 @@ export function FirstRunGate({
       threads: soleThread === null ? [] : [soleThread],
     });
 
+  const galaxyBoardEnabled = serverConfig?.environment.capabilities.galaxyBoard === true;
   const { decision: nextDecision, persistCompletion } = hostedStatic
     ? resolveHostedFirstRunDecision(hydrated)
     : resolveFirstRunDecision({
         enabled,
         hydrated,
-        completed: onboardingCompletedAt !== null,
+        completed: onboardingCompletedAt !== null || galaxyBoardEnabled,
         bootstrapped,
         authoritative: primaryShellLive,
         workspaceAuthoritative: workspaceEvidenceLive,

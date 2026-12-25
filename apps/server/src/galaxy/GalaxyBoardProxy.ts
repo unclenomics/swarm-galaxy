@@ -52,6 +52,66 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 
 // The address carries the token, so it must never travel as a referrer.
 const PRIVATE_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+const FRAME_SECURITY_HEADERS = {
+  ...PRIVATE_HEADERS,
+  "x-content-type-options": "nosniff",
+  // Only this app's own windows may frame the board.
+  "content-security-policy": "frame-ancestors 'self' t3code: t3code-dev:",
+};
+
+const escapeHtml = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+const escapeScriptJson = (value: unknown): string =>
+  JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+
+const unreachableBoardHtml = (boardOrigin: string): string => {
+  const safeOrigin = escapeHtml(boardOrigin);
+  const statusPayload = escapeScriptJson({
+    type: "sg-board-status",
+    status: "unreachable",
+    origin: boardOrigin,
+  });
+  return `<!doctype html>
+<html lang="en" data-galaxy-board-status="unreachable" data-galaxy-board-origin="${safeOrigin}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Galaxy board unreachable</title>
+<style>
+  :root { color-scheme: dark light; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e5e7eb; }
+  @media (prefers-color-scheme: light) { body { background: #f8fafc; color: #0f172a; } .card { background: #ffffff; border-color: #e2e8f0; } code { background: #f1f5f9; } }
+  .card { max-width: 28rem; padding: 1.5rem; border-radius: 0.75rem; border: 1px solid #27272a; background: #18181b; text-align: center; }
+  h1 { margin: 0 0 0.5rem; font-size: 1rem; font-weight: 600; }
+  p { margin: 0 0 1rem; font-size: 0.875rem; opacity: 0.8; line-height: 1.5; }
+  code { padding: 0.125rem 0.375rem; border-radius: 0.25rem; background: #27272a; font-size: 0.8125rem; }
+  button { padding: 0.5rem 1rem; border-radius: 0.5rem; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; font-size: 0.875rem; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Could not reach the Galaxy board</h1>
+  <p>The board server at <code>${safeOrigin}</code> is not responding. Start the board or configure <code>SWARM_GALAXY_BOARD_URL</code>, then retry.</p>
+  <button type="button" onclick="window.location.reload()">Retry</button>
+</div>
+<script>
+try {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage(${statusPayload}, "*");
+  }
+} catch {}
+</script>
+</body>
+</html>`;
+};
+
+const acceptsHtmlDocument = (request: HttpServerRequest.HttpServerRequest): boolean =>
+  request.method === "GET" && (request.headers.accept ?? "").toLowerCase().includes("text/html");
 
 const BoardToken = Schema.fromJsonString(Schema.Struct({ sid: AuthSessionId, exp: Schema.Number }));
 const encodeBoardToken = Schema.encodeSync(BoardToken);
@@ -129,7 +189,14 @@ const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
   const client = HttpClient.withScope(yield* HttpClient.HttpClient);
   const result = yield* client.execute(upstream).pipe(Effect.option);
   if (Option.isNone(result)) {
-    return HttpServerResponse.text("The Galaxy board is not running on this computer.", {
+    if (acceptsHtmlDocument(request)) {
+      return HttpServerResponse.text(unreachableBoardHtml(board), {
+        status: 502,
+        headers: FRAME_SECURITY_HEADERS,
+        contentType: "text/html; charset=utf-8",
+      });
+    }
+    return HttpServerResponse.text("The Galaxy board is not running or is unreachable.", {
       status: 502,
       headers: PRIVATE_HEADERS,
     });

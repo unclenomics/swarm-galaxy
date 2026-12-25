@@ -192,8 +192,10 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
       onClick={(event) => {
         // Modified clicks open another tab or window.
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        // Home would replace itself with this same draft, leaving a duplicate Back stop.
-        if (isHomeDraftOpen(router)) event.preventDefault();
+        // Already on the default Galaxy landing or home draft: skip redundant Back stops.
+        if (router.state.location.pathname === "/galaxy" || isHomeDraftOpen(router)) {
+          event.preventDefault();
+        }
       }}
       to="/"
     >
