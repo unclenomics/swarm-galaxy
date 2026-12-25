@@ -1,9 +1,8 @@
 name: Thread Transfer Report
 
+# Manual dispatch only in swarm-galaxy fork (GE-082): PR/push/schedule triggers disabled.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  workflow_dispatch:
 
 permissions:
   contents: read

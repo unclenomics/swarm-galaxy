@@ -14,9 +14,9 @@ name: Desktop macOS Preview
 # Closing the PR is handled by the publish workflow too, since deleting the
 # download needs a write token.
 
+# Manual dispatch only in swarm-galaxy fork (GE-082): PR/push/schedule triggers disabled.
 on:
-  pull_request:
-    types: [labeled]
+  workflow_dispatch:
 
 permissions:
   contents: read
