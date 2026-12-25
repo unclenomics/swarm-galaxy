@@ -312,6 +312,124 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect(
+    "resolvePrimary strips Steam gameoverlayrenderer.so from LD_PRELOAD while preserving custom entries",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-backend-config-test-",
+        });
+
+        const resolveWithEnv = (hostEnv: NodeJS.ProcessEnv) =>
+          Effect.gen(function* () {
+            const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+            return yield* configuration.resolvePrimary;
+          }).pipe(
+            Effect.provide(
+              layerBackendConfiguration().pipe(
+                Layer.provideMerge(layerServerExposure),
+                Layer.provideMerge(DesktopAppSettings.layerTest()),
+                Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+                Layer.provideMerge(DesktopWslServerTree.layerTest()),
+                Layer.provideMerge(layerEnvironment(baseDir, { platform: "linux" })),
+              ),
+            ),
+            Effect.provideService(HostProcess.Environment, hostEnv),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.provideService(HostProcess.TotalMemoryBytes, () => 32 * 1024 ** 3),
+          );
+
+        const steamOnlyEnv = {
+          LD_PRELOAD:
+            "/home/deck/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so:/home/deck/.local/share/Steam/ubuntu12_32/gameoverlayrenderer.so",
+        };
+        const steamOnly = yield* resolveWithEnv(steamOnlyEnv);
+        const mergedSteamOnly: Record<string, string | undefined> = {
+          ...(steamOnly.extendEnv ? steamOnlyEnv : {}),
+          ...steamOnly.env,
+        };
+        assert.isUndefined(mergedSteamOnly.LD_PRELOAD);
+
+        const mixedEnv = {
+          LD_PRELOAD:
+            "/usr/lib/libcustom.so:/home/deck/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so",
+        };
+        const mixed = yield* resolveWithEnv(mixedEnv);
+        const mergedMixed: Record<string, string | undefined> = {
+          ...(mixed.extendEnv ? mixedEnv : {}),
+          ...mixed.env,
+        };
+        assert.equal(mergedMixed.LD_PRELOAD, "/usr/lib/libcustom.so");
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect(
+    "resolvePrimary caps Node old-space heap on low-RAM/SteamOS Linux unless NODE_OPTIONS overrides it",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-backend-config-test-",
+        });
+
+        const resolveCase = (options: {
+          readonly platform: NodeJS.Platform;
+          readonly totalMemoryBytes: number;
+          readonly hostEnv?: NodeJS.ProcessEnv;
+        }) =>
+          Effect.gen(function* () {
+            const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+            return yield* configuration.resolvePrimary;
+          }).pipe(
+            Effect.provide(
+              layerBackendConfiguration().pipe(
+                Layer.provideMerge(layerServerExposure),
+                Layer.provideMerge(DesktopAppSettings.layerTest()),
+                Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+                Layer.provideMerge(DesktopWslServerTree.layerTest()),
+                Layer.provideMerge(layerEnvironment(baseDir, { platform: options.platform })),
+              ),
+            ),
+            Effect.provideService(HostProcess.Environment, options.hostEnv ?? {}),
+            Effect.provideService(HostProcess.Platform, options.platform),
+            Effect.provideService(HostProcess.TotalMemoryBytes, () => options.totalMemoryBytes),
+          );
+
+        const lowRamLinux = yield* resolveCase({
+          platform: "linux",
+          totalMemoryBytes: 16 * 1024 ** 3,
+        });
+        assert.equal(lowRamLinux.args[0], "--max-old-space-size=256");
+
+        const overriddenLinux = yield* resolveCase({
+          platform: "linux",
+          totalMemoryBytes: 16 * 1024 ** 3,
+          hostEnv: { NODE_OPTIONS: "--max-old-space-size=1024" },
+        });
+        assert.notInclude(overriddenLinux.args, "--max-old-space-size=256");
+
+        const highRamLinux = yield* resolveCase({
+          platform: "linux",
+          totalMemoryBytes: 32 * 1024 ** 3,
+        });
+        assert.notInclude(highRamLinux.args, "--max-old-space-size=256");
+
+        const steamDeckHighRam = yield* resolveCase({
+          platform: "linux",
+          totalMemoryBytes: 32 * 1024 ** 3,
+          hostEnv: { SteamDeck: "1" },
+        });
+        assert.equal(steamDeckHighRam.args[0], "--max-old-space-size=256");
+
+        const lowRamWindows = yield* resolveCase({
+          platform: "win32",
+          totalMemoryBytes: 8 * 1024 ** 3,
+        });
+        assert.notInclude(lowRamWindows.args, "--max-old-space-size=256");
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("resolveWsl pins a default-tracking run to the concrete default distro", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

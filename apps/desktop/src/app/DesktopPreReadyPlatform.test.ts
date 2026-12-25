@@ -222,4 +222,98 @@ describe("DesktopPreReadyPlatform", () => {
       ),
     );
   });
+
+  it.effect(
+    "applies Linux low-memory Chromium switches while keeping speech-dispatcher and user overrides intact",
+    () => {
+      vi.stubEnv("VITE_DEV_SERVER_URL", "");
+      const switches = new Map<string, string>([["disable-features", "CustomFeature"]]);
+      hasSwitchMock.mockImplementation((name: string) => switches.has(name));
+      getSwitchValueMock.mockImplementation((name: string) => switches.get(name) ?? "");
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            DesktopPreReadyPlatform.layer.pipe(
+              Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+              Layer.provide(Layer.succeed(HostProcess.TotalMemoryBytes, () => 16 * 1024 ** 3)),
+              Layer.provide(DesktopConfig.layerTest({ XDG_DATA_HOME: "/xdg" })),
+            ),
+          );
+
+          assert.deepInclude(appendSwitchMock.mock.calls, [
+            "disable-features",
+            "CustomFeature,FontDataServiceLinux,WebAssemblyTrapHandler,BackForwardCache,MediaRouter,OptimizationHints,Translate",
+          ]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["js-flags", "--max-old-space-size=256"]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["num-raster-threads", "2"]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["disk-cache-size", "33554432"]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["media-cache-size", "16777216"]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["enable-speech-dispatcher"]);
+        }),
+      ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+    },
+  );
+
+  it.effect(
+    "skips low-memory Chromium caps on high-RAM non-SteamOS Linux and respects existing switch overrides",
+    () => {
+      vi.stubEnv("VITE_DEV_SERVER_URL", "");
+      vi.stubEnv("SteamDeck", "");
+      vi.stubEnv("SteamOS", "");
+      vi.stubEnv("STEAMOS", "");
+      vi.stubEnv("SteamGamepadUI", "");
+      vi.stubEnv("STEAM_GAMEPADUI", "");
+      hasSwitchMock.mockReturnValue(false);
+      getSwitchValueMock.mockReturnValue("");
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            DesktopPreReadyPlatform.layer.pipe(
+              Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+              Layer.provide(Layer.succeed(HostProcess.TotalMemoryBytes, () => 32 * 1024 ** 3)),
+              Layer.provide(DesktopConfig.layerTest({ XDG_DATA_HOME: "/xdg" })),
+            ),
+          );
+
+          assert.deepInclude(appendSwitchMock.mock.calls, [
+            "disable-features",
+            "FontDataServiceLinux,WebAssemblyTrapHandler",
+          ]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["enable-speech-dispatcher"]);
+          const switchNames = appendSwitchMock.mock.calls.map(([name]) => name);
+          assert.notInclude(switchNames, "js-flags");
+          assert.notInclude(switchNames, "num-raster-threads");
+          assert.notInclude(switchNames, "disk-cache-size");
+          assert.notInclude(switchNames, "media-cache-size");
+
+          // Explicit js-flags --max-old-space-size and SteamDeck env check.
+          appendSwitchMock.mockReset();
+          vi.stubEnv("SteamDeck", "1");
+          const preset = new Map<string, string>([
+            ["js-flags", "--max-old-space-size=512"],
+            ["num-raster-threads", "4"],
+          ]);
+          hasSwitchMock.mockImplementation((name: string) => preset.has(name));
+          getSwitchValueMock.mockImplementation((name: string) => preset.get(name) ?? "");
+
+          yield* Layer.build(
+            DesktopPreReadyPlatform.layer.pipe(
+              Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+              Layer.provide(Layer.succeed(HostProcess.TotalMemoryBytes, () => 32 * 1024 ** 3)),
+              Layer.provide(DesktopConfig.layerTest({ XDG_DATA_HOME: "/xdg" })),
+            ),
+          );
+
+          const steamDeckSwitchNames = appendSwitchMock.mock.calls.map(([name]) => name);
+          assert.notInclude(steamDeckSwitchNames, "js-flags");
+          assert.notInclude(steamDeckSwitchNames, "num-raster-threads");
+          assert.deepInclude(appendSwitchMock.mock.calls, ["disk-cache-size", "33554432"]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["media-cache-size", "16777216"]);
+          assert.deepInclude(appendSwitchMock.mock.calls, ["enable-speech-dispatcher"]);
+        }),
+      ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+    },
+  );
 });

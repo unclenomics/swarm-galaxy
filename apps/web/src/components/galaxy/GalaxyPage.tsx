@@ -87,15 +87,28 @@ function postThemeRequestToFrame(iframe: HTMLIFrameElement | null): void {
   }
 }
 
+function postShellVisibilityToFrame(iframe: HTMLIFrameElement | null, hidden: boolean): void {
+  if (!iframe?.contentWindow) return;
+  try {
+    const targetOrigin = resolvePostMessageOrigin(iframe.src, window.location.href);
+    if (targetOrigin === "*") return;
+    iframe.contentWindow.postMessage({ type: "sg-shell-visibility", hidden }, targetOrigin);
+  } catch {
+    // Ignore postMessage failures while the frame is unloading or cross-origin restricted.
+  }
+}
+
 function BoardFrame({
   environmentId,
   chatOpen,
+  paused,
   onRetry,
   onOpenSettings,
   onShellOpen,
 }: {
   readonly environmentId: EnvironmentId;
   readonly chatOpen: boolean;
+  readonly paused: boolean;
   readonly onRetry: () => void;
   readonly onOpenSettings: () => void;
   readonly onShellOpen: (message: GalaxyShellOpenMessage) => void;
@@ -137,6 +150,11 @@ function BoardFrame({
     postThemeRequestToFrame(iframeRef.current);
   }, [chatOpen]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the board iframe when a shell modal pauses or resumes it so idle render/poll loops can sleep
+  useEffect(() => {
+    postShellVisibilityToFrame(iframeRef.current, paused);
+  }, [paused]);
+
   if (unreachable.active || address.status === "failed") {
     return (
       <BoardUnavailableState
@@ -158,6 +176,9 @@ function BoardFrame({
         allow="clipboard-write; fullscreen; microphone; autoplay"
         onLoad={() => {
           postThemeRequestToFrame(iframeRef.current);
+          if (paused) {
+            postShellVisibilityToFrame(iframeRef.current, true);
+          }
           try {
             const docEl = iframeRef.current?.contentDocument?.documentElement;
             if (docEl?.dataset.galaxyBoardStatus === "unreachable") {
@@ -188,7 +209,7 @@ function BoardFrame({
   );
 }
 
-export function GalaxyPage() {
+export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {}) {
   const gt = useGT();
   const navigate = useNavigate();
   const [view, updateView] = useGalaxyViewState();
@@ -418,6 +439,7 @@ export function GalaxyPage() {
               key={`${environment.environmentId}:${reloads}`}
               environmentId={environment.environmentId}
               chatOpen={chatOpen}
+              paused={paused}
               onRetry={reload}
               onOpenSettings={openSettings}
               onShellOpen={handleShellOpen}

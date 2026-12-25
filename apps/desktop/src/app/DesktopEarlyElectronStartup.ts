@@ -89,6 +89,69 @@ const FONT_DATA_SERVICE_FEATURE = "FontDataServiceLinux";
 // Electron 44 leaves the signal behind a WebAssembly trap unhandled on Linux, which kills the page
 // (electron/electron#56025, fixed in 46). Without this feature V8 checks bounds in code instead.
 const WASM_TRAP_HANDLER_FEATURE = "WebAssemblyTrapHandler";
+const LOW_MEMORY_LINUX_DISABLE_FEATURES = [
+  "BackForwardCache",
+  "MediaRouter",
+  "OptimizationHints",
+  "Translate",
+] as const;
+
+export const LINUX_LOW_MEMORY_BYTES_THRESHOLD = 16 * 1024 * 1024 * 1024;
+export const LINUX_LOW_MEMORY_OLD_SPACE_MB = 256;
+const LINUX_LOW_MEMORY_RASTER_THREADS = "2";
+const LINUX_LOW_MEMORY_DISK_CACHE_BYTES = String(32 * 1024 * 1024);
+const LINUX_LOW_MEMORY_MEDIA_CACHE_BYTES = String(16 * 1024 * 1024);
+
+const isSteamOsEnvironment = (env: NodeJS.ProcessEnv): boolean =>
+  env.SteamDeck === "1" ||
+  env.SteamOS === "1" ||
+  env.STEAMOS === "1" ||
+  env.SteamGamepadUI === "1" ||
+  env.STEAM_GAMEPADUI === "1";
+
+export function isLinuxLowMemoryHost(input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly totalMemoryBytes: number;
+}): boolean {
+  if (input.totalMemoryBytes > 0 && input.totalMemoryBytes <= LINUX_LOW_MEMORY_BYTES_THRESHOLD) {
+    return true;
+  }
+  return isSteamOsEnvironment(input.env);
+}
+
+const hasMaxOldSpaceSizeFlag = (flags: string | null | undefined): boolean =>
+  flags !== null &&
+  flags !== undefined &&
+  /(?:^|\s)--max[-_]old[-_]space[-_]size(?:=|\s|$)/.test(flags);
+
+export function resolveLinuxLowMemorySwitches(input: {
+  readonly commandLine: {
+    readonly hasSwitch: (name: string) => boolean;
+    readonly getSwitchValue: (name: string) => string;
+  };
+}): ReadonlyArray<readonly [string, string]> {
+  const switches: Array<readonly [string, string]> = [];
+  const existingJsFlags = input.commandLine.hasSwitch("js-flags")
+    ? input.commandLine.getSwitchValue("js-flags").trim()
+    : "";
+  if (!hasMaxOldSpaceSizeFlag(existingJsFlags)) {
+    const heapFlag = `--max-old-space-size=${LINUX_LOW_MEMORY_OLD_SPACE_MB}`;
+    switches.push([
+      "js-flags",
+      existingJsFlags.length > 0 ? `${existingJsFlags} ${heapFlag}` : heapFlag,
+    ]);
+  }
+  if (!input.commandLine.hasSwitch("num-raster-threads")) {
+    switches.push(["num-raster-threads", LINUX_LOW_MEMORY_RASTER_THREADS]);
+  }
+  if (!input.commandLine.hasSwitch("disk-cache-size")) {
+    switches.push(["disk-cache-size", LINUX_LOW_MEMORY_DISK_CACHE_BYTES]);
+  }
+  if (!input.commandLine.hasSwitch("media-cache-size")) {
+    switches.push(["media-cache-size", LINUX_LOW_MEMORY_MEDIA_CACHE_BYTES]);
+  }
+  return switches;
+}
 
 const featureListNames = (value: string | null): ReadonlyArray<string> =>
   (value ?? "").split(",").flatMap((entry) => entry.trim().match(/^\*?([^<:]+)/)?.[1] ?? []);
@@ -136,12 +199,14 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
   readonly enableFeatures: string | null;
   readonly disableFeatures: string | null;
   readonly readHyprctlVersionJson: () => string;
+  readonly lowMemory?: boolean;
 }): string | null {
   const enabled = featureListNames(input.enableFeatures);
   const disabled = featureListNames(input.disableFeatures);
   const additions = [
     FONT_DATA_SERVICE_FEATURE,
     WASM_TRAP_HANDLER_FEATURE,
+    ...(input.lowMemory ? LOW_MEMORY_LINUX_DISABLE_FEATURES : []),
     ...(input.ozonePlatform === "wayland" &&
     isHyprlandSession(input.env) &&
     hasBrokenColorManager(input.readHyprctlVersionJson)
