@@ -1,34 +1,9 @@
 name: Swarm Galaxy desktop
 
-# Unsigned Windows and Linux builds of this fork. Upstream's release workflow runs on runners and
-# secrets the fork does not have.
+# Unsigned Windows and Linux builds of this fork. Manual dispatch only (GE-082);
+# workers compile locally rather than building on every PR/push.
 
 on:
-  pull_request:
-    paths:
-      - apps/desktop/**
-      - apps/server/**
-      - apps/web/**
-      - assets/**
-      - native/**
-      - packages/**
-      - scripts/**
-      - package.json
-      - pnpm-lock.yaml
-      - .github/workflows/galaxy-desktop.yml
-  push:
-    branches: [main]
-    paths:
-      - apps/desktop/**
-      - apps/server/**
-      - apps/web/**
-      - assets/**
-      - native/**
-      - packages/**
-      - scripts/**
-      - package.json
-      - pnpm-lock.yaml
-      - .github/workflows/galaxy-desktop.yml
   workflow_dispatch:
 
 permissions:
