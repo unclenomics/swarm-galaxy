@@ -1,13 +1,19 @@
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import * as Config from "effect/Config";
 
 const DEFAULT_BOARD_URL = "http://127.0.0.1:8766";
 
-/** The board has no sign-in, so it is only ever reached on this computer. */
+/**
+ * Resolves the configured Swarm Galaxy board origin.
+ * Allows loopback (including custom ports) and private LAN / tailnet origins over http(s)
+ * while rejecting public internet hosts and non-web protocols.
+ */
 export const resolveBoardOrigin = (configured: string): string | undefined => {
-  if (!URL.canParse(configured)) return undefined;
-  const url = new URL(configured);
-  return url.protocol === "http:" && isLoopbackHost(url.hostname) ? url.origin : undefined;
+  const trimmed = configured.trim();
+  if (!URL.canParse(trimmed)) return undefined;
+  const url = new URL(trimmed);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  return isPrivateNetworkHost(url.hostname) ? url.origin : undefined;
 };
 
 /** The board this server serves; undefined when it is turned off. */

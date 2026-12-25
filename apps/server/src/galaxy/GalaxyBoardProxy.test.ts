@@ -159,21 +159,60 @@ it.layer(layerAuth)("galaxy board proxy", (it) => {
     }),
   );
 
-  it.effect("says so when the board is not running", () =>
+  it.effect("preserves embed=t3 and custom query params across the signed redirect", () =>
     Effect.gen(function* () {
-      const { send, open } = yield* makeFixture({ boardDown: true });
-      const { response } = yield* open([AuthOrchestrationOperateScope]);
-      const base = (response.headers.get("location") ?? "").split("/?")[0] ?? "";
-      expect((yield* send(`${base}/`)).status).toBe(502);
+      const { send, requests } = yield* makeFixture();
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const session = yield* auth.issueSession({ scopes: [AuthOrchestrationOperateScope] });
+      const { ticket } = yield* auth.issueWebSocketTicket(session, { use: "media" });
+      const response = yield* send(
+        `/galaxy-board/?embed=t3&tab=review&wsTicket=${encodeURIComponent(Redacted.value(ticket))}`,
+      );
+      expect(response.status).toBe(303);
+      const location = response.headers.get("location") ?? "";
+      expect(location).toMatch(/^\/galaxy-board\/[^/?]+\/\?embed=t3&tab=review$/);
+
+      const page = yield* send(location);
+      expect(page.status).toBe(200);
+      expect(requests[0]?.url).toBe("http://127.0.0.1:8766/?embed=t3&tab=review");
     }),
   );
 
-  it.effect("can be turned off, and never points away from this computer", () =>
-    Effect.gen(function* () {
-      const { send } = yield* makeFixture({ env: { SWARM_GALAXY_BOARD_URL: "off" } });
-      expect((yield* send("/galaxy-board/")).status).toBe(404);
-      expect(resolveBoardOrigin("http://192.168.1.4:8766")).toBeUndefined();
-      expect(resolveBoardOrigin("http://localhost:9000/x")).toBe("http://localhost:9000");
-    }),
+  it.effect(
+    "says so when the board is not running and returns an HTML fallback for browser frames",
+    () =>
+      Effect.gen(function* () {
+        const { send, open } = yield* makeFixture({ boardDown: true });
+        const { response } = yield* open([AuthOrchestrationOperateScope]);
+        const base = (response.headers.get("location") ?? "").split("/?")[0] ?? "";
+        expect((yield* send(`${base}/`)).status).toBe(502);
+
+        const htmlResponse = yield* send(`${base}/?embed=t3`, {
+          headers: { accept: "text/html,application/xhtml+xml" },
+        });
+        expect(htmlResponse.status).toBe(502);
+        expect(htmlResponse.headers.get("content-type")).toContain("text/html");
+        const html = yield* Effect.promise(() => htmlResponse.text());
+        expect(html).toContain('data-galaxy-board-status="unreachable"');
+        expect(html).toContain('"type":"sg-board-status"');
+        expect(html).toContain("http://127.0.0.1:8766");
+      }),
+  );
+
+  it.effect(
+    "supports custom loopback and LAN URLs, can be turned off, and blocks public hosts",
+    () =>
+      Effect.gen(function* () {
+        const { send } = yield* makeFixture({ env: { SWARM_GALAXY_BOARD_URL: "off" } });
+        expect((yield* send("/galaxy-board/")).status).toBe(404);
+        expect(resolveBoardOrigin("http://localhost:9000/x")).toBe("http://localhost:9000");
+        expect(resolveBoardOrigin("http://127.0.0.1:9999")).toBe("http://127.0.0.1:9999");
+        expect(resolveBoardOrigin("http://192.168.1.4:8766")).toBe("http://192.168.1.4:8766");
+        expect(resolveBoardOrigin("http://10.0.0.5:8766/board")).toBe("http://10.0.0.5:8766");
+        expect(resolveBoardOrigin("https://desktop.local:8766")).toBe("https://desktop.local:8766");
+        expect(resolveBoardOrigin("https://example.com:8766")).toBeUndefined();
+        expect(resolveBoardOrigin("http://8.8.8.8:8766")).toBeUndefined();
+        expect(resolveBoardOrigin("ftp://127.0.0.1:8766")).toBeUndefined();
+      }),
   );
 });

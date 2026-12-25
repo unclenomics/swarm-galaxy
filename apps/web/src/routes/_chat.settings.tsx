@@ -1,19 +1,34 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+import {
+  Outlet,
+  createFileRoute,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { RotateCcwIcon } from "lucide-react";
+import { ArrowLeftIcon, OrbitIcon, RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
+import { hasGalaxyBoardCapability } from "../components/galaxy/galaxyShell";
+import {
+  isAppModalReturningToGalaxy,
+  useCloseAppModal,
+} from "../components/sidebar/mainAppLocation";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
   SettingsScopeProvider,
   useSettingsScope,
 } from "../components/settings/SettingsScopeContext";
-import { useEnvironments } from "../state/environments";
+import {
+  useConnectedEnvironmentIds,
+  useEnvironments,
+  usePrimaryEnvironment,
+} from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
 import {
@@ -154,6 +169,14 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
 
 function SettingsContentLayout() {
   const gt = useGT();
+  const navigate = useNavigate();
+  const closeAppModal = useCloseAppModal();
+  const { environments } = useEnvironments();
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const primary = usePrimaryEnvironment();
+  const showBackToGalaxy =
+    hasGalaxyBoardCapability({ environments, connectedEnvironmentIds, primary }) ||
+    isAppModalReturningToGalaxy();
   const contentArea = workspaceAreaProps("settings", 1, gt`Settings content`);
   const navPathname = useLocation({ select: (location) => location.pathname });
   const pathname = useRenderedSettingsPathname();
@@ -178,6 +201,24 @@ function SettingsContentLayout() {
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
                 />
+              ) : null}
+              {showBackToGalaxy ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  data-settings-back-to-galaxy=""
+                  onClick={() => {
+                    if (isAppModalReturningToGalaxy()) {
+                      void closeAppModal();
+                    } else {
+                      void navigate({ to: "/galaxy" });
+                    }
+                  }}
+                >
+                  <ArrowLeftIcon className="size-3.5" />
+                  <OrbitIcon className="size-3.5" />
+                  <span>{gt`Back to Galaxy`}</span>
+                </Button>
               ) : null}
               <AppRouteModalClose />
             </div>

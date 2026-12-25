@@ -5,7 +5,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowUpRightIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, PanelLeftIcon, XIcon } from "lucide-react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -19,6 +19,7 @@ import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { useOptionalSidebar } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { useGalaxyViewState } from "./galaxyViewState";
 
@@ -39,6 +40,7 @@ export function GalaxyChatDock({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const sidebar = useOptionalSidebar();
   const [view, updateView] = useGalaxyViewState();
   const { environments } = useEnvironments();
   const sortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
@@ -89,6 +91,16 @@ export function GalaxyChatDock({
       )}
     >
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 px-2">
+        {sidebar ? (
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-label={gt`Toggle main sidebar`}
+            onClick={sidebar.toggleSidebar}
+          >
+            <PanelLeftIcon />
+          </Button>
+        ) : null}
         {selected ? (
           <Select
             value={keyOf(selected)}

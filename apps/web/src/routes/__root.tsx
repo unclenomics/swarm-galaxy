@@ -423,6 +423,13 @@ function EventRouter({
       if (readPathname() !== "/") {
         return;
       }
+      if (
+        payload.environment.capabilities.galaxyBoard === true ||
+        serverConfig?.environment.capabilities.galaxyBoard === true
+      ) {
+        handledBootstrapThreadIdRef.current = payload.bootstrapThreadId;
+        return;
+      }
       if (skipInitialBootstrapNavigationRef.current) {
         skipInitialBootstrapNavigationRef.current = false;
         handledBootstrapThreadIdRef.current = payload.bootstrapThreadId;

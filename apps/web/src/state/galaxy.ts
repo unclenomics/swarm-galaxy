@@ -34,12 +34,30 @@ export type GalaxyBoardAddress =
   | { readonly status: "failed" }
   | { readonly status: "ready"; readonly url: string };
 
+/** Ensures the embedded Galaxy board receives `embed=t3` while preserving existing query params. */
+export function withGalaxyEmbedQuery(url: string): string {
+  const isAbsolute = /^https?:\/\//i.test(url);
+  try {
+    const parsed = new URL(url, "http://t3.local");
+    if (!parsed.searchParams.has("embed")) {
+      parsed.searchParams.set("embed", "t3");
+    }
+    return isAbsolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    const separator = url.includes("?") ? "&" : "?";
+    return `${url}${separator}embed=t3`;
+  }
+}
+
 /** Where to load the board of `environmentId` from. Waits out a refresh, whose old ticket is stale. */
 export function useGalaxyBoardAddress(environmentId: EnvironmentId): GalaxyBoardAddress {
   const result = useAtomValue(boardAccessAtom(environmentId));
   if (result.waiting) return { status: "loading" };
   if (AsyncResult.isSuccess(result)) {
-    return { status: "ready", url: withDeviceHubQuery(result.value.httpBase, result.value) };
+    return {
+      status: "ready",
+      url: withGalaxyEmbedQuery(withDeviceHubQuery(result.value.httpBase, result.value)),
+    };
   }
   return { status: AsyncResult.isFailure(result) ? "failed" : "loading" };
 }
