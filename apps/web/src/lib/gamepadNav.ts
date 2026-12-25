@@ -398,7 +398,12 @@ export function startGamepadNav(): () => void {
     } catch {
       pads = [];
     }
-    const pad = pads.find((p) => p && p.connected) ?? null;
+    // Steam Input exposes its emulated pad with the standard mapping. The Deck's raw
+    // controller can also enumerate (non-standard, grabbed by Steam); it must not win.
+    const pad =
+      pads.find((p) => p && p.connected && p.mapping === "standard") ??
+      pads.find((p) => p && p.connected) ??
+      null;
     if (!pad) {
       lastTs = ts;
       return;
