@@ -328,9 +328,17 @@ export function startGamepadNav(): () => void {
       case 5:
         moveWorkspaceFocus(1);
         break; // RB
-      case 8:
+      case 8: {
+        // Reopen a collapsed sidebar before requesting focus so Select works on <=1280x800 defaults.
+        const collapsedSidebar = document.querySelector<HTMLElement>(
+          '[data-slot="sidebar"][data-state="collapsed"]',
+        );
+        if (collapsedSidebar) {
+          document.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.click();
+        }
         requestWorkspaceFocus({ area: "sidebar" });
         break; // Select: thread list
+      }
       case 9: // Start: button map
         ensureLegend();
         if (legendEl) legendEl.hidden = !legendEl.hidden;

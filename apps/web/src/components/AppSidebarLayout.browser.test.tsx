@@ -23,7 +23,7 @@ import { AppSidebarLayout } from "./AppSidebarLayout";
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1400, 900);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     await using screen = await render(
       <AppSidebarLayout>
@@ -42,6 +42,34 @@ describe("sidebar toggle shortcut", () => {
     await userEvent.click(screen.getByRole("button", { name: "Outside" }));
     await userEvent.keyboard("{Control>}b{/Control}");
     await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+  });
+
+  it("starts collapsed by default at <=1280x800 and persists toggle state per window", async () => {
+    await page.viewport(1280, 800);
+    localStorage.removeItem("swarm-galaxy:small-screen-panels:v1:main");
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    {
+      await using screen = await render(
+        <AppSidebarLayout>
+          <button type="button">Outside</button>
+        </AppSidebarLayout>,
+      );
+      const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+      expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed");
+      const trigger = screen.getByRole("button", { name: "Toggle main sidebar" });
+      await userEvent.click(trigger);
+      await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded"));
+    }
+    {
+      await using screen = await render(
+        <AppSidebarLayout>
+          <button type="button">Outside</button>
+        </AppSidebarLayout>,
+      );
+      const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+      expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded");
+    }
+    localStorage.removeItem("swarm-galaxy:small-screen-panels:v1:main");
   });
 
   it("aligns the sidebar toggle icon with the sidebar icon column on Linux", async () => {

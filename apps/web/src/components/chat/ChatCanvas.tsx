@@ -10,6 +10,11 @@ import {
   type ChatCanvasStore,
 } from "./canvasStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import {
+  resolveEffectivePanelOpen,
+  useIsSmallScreen,
+  useSmallScreenPanelState,
+} from "../../lib/smallScreenPanels";
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
@@ -181,11 +186,18 @@ export function ChatCanvas({
       stopObservingComposer?.();
     };
   }, [store, composerOverlayElement, timelineElement, detailsCardTopInset, rightPanelOpen]);
-  const detailsCardInlineOpen = useRightPanelStore((state) =>
+  const isSmallScreen = useIsSmallScreen();
+  const [smallScreenPanels] = useSmallScreenPanelState();
+  const storeDetailsCardInlineOpen = useRightPanelStore((state) =>
     threadRef === null
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
+  const detailsCardInlineOpen = resolveEffectivePanelOpen({
+    isSmallScreen,
+    smallScreenOpen: smallScreenPanels.threadDetails,
+    storeOpen: storeDetailsCardInlineOpen,
+  });
   const model = resolveChatCanvasModel({
     measurements,
     detailsCardMeasurement,

@@ -187,6 +187,32 @@ describe("gamepad navigation", () => {
     await vi.waitFor(() => expect(fixture.current()).toBe(sidebar.control));
   });
 
+  it("reopens a collapsed sidebar when Select is pressed", async () => {
+    using fixture = setup();
+    const sidebarShell = document.createElement("div");
+    sidebarShell.dataset.slot = "sidebar";
+    sidebarShell.dataset.state = "collapsed";
+    const sidebar = fixture.area("sidebar", 0);
+    sidebarShell.append(sidebar.element);
+    const trigger = document.createElement("button");
+    trigger.dataset.sidebar = "trigger";
+    trigger.textContent = "Toggle sidebar";
+    trigger.style.display = "block";
+    trigger.addEventListener("click", () => {
+      sidebarShell.dataset.state = "expanded";
+    });
+    const composer = fixture.area("composer", 2);
+    fixture.root.append(sidebarShell, trigger);
+
+    fixture.press(9);
+    fixture.press(2);
+    await vi.waitFor(() => expect(fixture.current()).toBe(composer.control));
+
+    fixture.press(8); // Select: reopens collapsed sidebar and moves focus to it.
+    await vi.waitFor(() => expect(sidebarShell.dataset.state).toBe("expanded"));
+    await vi.waitFor(() => expect(fixture.current()).toBe(sidebar.control));
+  });
+
   it("scrolls the conversation with the right stick", () => {
     using fixture = setup();
     const conversation = fixture.area("conversation", 0);

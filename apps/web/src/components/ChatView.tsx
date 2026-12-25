@@ -483,6 +483,12 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
+import { SmallScreenPanelRail } from "./SmallScreenPanelRail";
+import {
+  resolveEffectivePanelOpen,
+  useIsSmallScreen,
+  useSmallScreenPanelState,
+} from "../lib/smallScreenPanels";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
@@ -1313,6 +1319,8 @@ export default function ChatView(props: ChatViewProps) {
   if (anchorRunSettled) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
+  const isSmallScreen = useIsSmallScreen();
+  const [smallScreenPanels] = useSmallScreenPanelState();
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
@@ -1320,7 +1328,12 @@ export default function ChatView(props: ChatViewProps) {
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
-  const activeRightPanelSurface = rightPanelState.isOpen
+  const rightPanelOpen = resolveEffectivePanelOpen({
+    isSmallScreen,
+    smallScreenOpen: smallScreenPanels.rightPanel,
+    storeOpen: rightPanelState.isOpen,
+  });
+  const activeRightPanelSurface = rightPanelOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
       null)
     : null;
@@ -1335,7 +1348,6 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
@@ -2318,6 +2330,11 @@ export default function ChatView(props: ChatViewProps) {
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
   const steerNextQueuedMessageStable = useStableCallback(steerNextQueuedMessage);
 
+  const effectiveTerminalOpen = resolveEffectivePanelOpen({
+    isSmallScreen,
+    smallScreenOpen: smallScreenPanels.terminal,
+    storeOpen: Boolean(terminalUiState.terminalOpen),
+  });
   const {
     activatePanelTerminalStable,
     addTerminalContextToDraftStable,
@@ -2335,6 +2352,7 @@ export default function ChatView(props: ChatViewProps) {
     environmentId,
     composerRef,
     terminalUiState,
+    effectiveTerminalOpen,
     activeThread,
     activeThreadId,
     activeThreadRef,
@@ -2371,9 +2389,14 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const detailsCardThread = embedded ? null : activeThreadRef;
-  const threadPanelInlineOpen = useRightPanelStore((state) =>
+  const storeThreadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
+  const threadPanelInlineOpen = resolveEffectivePanelOpen({
+    isSmallScreen,
+    smallScreenOpen: smallScreenPanels.threadDetails,
+    storeOpen: storeThreadPanelInlineOpen,
+  });
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const threadPanelPresentation = useStore(
@@ -2387,13 +2410,11 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardInlineOpen: threadPanelInlineOpen,
       }).detailsCardMode,
   );
-  const threadPanelOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(
-      state.threadPanelVisibilityByThreadKey,
-      activeThreadRef,
-      threadPanelPresentation,
-    ),
+  const threadPanelPopoverOpen = useRightPanelStore((state) =>
+    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, activeThreadRef, "popover"),
   );
+  const threadPanelOpen =
+    threadPanelPresentation === "inline" ? threadPanelInlineOpen : threadPanelPopoverOpen;
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
     (activeThreadShell ?? activeThread)?.pullRequests ?? [],
@@ -2914,6 +2935,7 @@ export default function ChatView(props: ChatViewProps) {
     activeRightPanelSurface,
     serverSettings: serverConfig?.settings ?? null,
     pullRequestPanelTarget,
+    threadPanelOpen,
     threadPanelPresentation,
     isServerThread,
     embedded,
@@ -4118,7 +4140,7 @@ export default function ChatView(props: ChatViewProps) {
   ) : null;
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
-    terminalOpen: terminalUiState.terminalOpen,
+    terminalOpen: effectiveTerminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
     threadPanelPresentation,
@@ -4620,7 +4642,7 @@ export default function ChatView(props: ChatViewProps) {
                                 settings={settings}
                                 keybindings={keybindings}
                                 getShortcutContext={getShortcutContextStable}
-                                terminalOpen={Boolean(terminalUiState.terminalOpen)}
+                                terminalOpen={effectiveTerminalOpen}
                                 gitCwd={gitCwd}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
@@ -4691,7 +4713,7 @@ export default function ChatView(props: ChatViewProps) {
                         </ComposerSurface.Host>
                         <div className="min-h-0">
                           <div
-                            data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
+                            data-terminal-open={effectiveTerminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
                             {showComposerContextStrip && (
@@ -4889,7 +4911,7 @@ export default function ChatView(props: ChatViewProps) {
         {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
-            activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
+            activeTerminalOpen={effectiveTerminalOpen}
             composerHeight={composerReservedHeight}
             launchContext={activeTerminalLaunchContext ?? null}
             onTerminalOpenChange={setTerminalOpenStable}
@@ -4987,6 +5009,19 @@ export default function ChatView(props: ChatViewProps) {
         >
           {rightPanelContent}
         </ChatRightPanel>
+      ) : null}
+
+      {isSmallScreen && !embedded ? (
+        <SmallScreenPanelRail
+          threadPanelOpen={threadPanelOpen}
+          rightPanelAvailable={activeProject !== null}
+          rightPanelOpen={rightPanelOpen}
+          terminalAvailable={activeProject !== null}
+          terminalOpen={effectiveTerminalOpen}
+          onToggleThreadPanel={toggleThreadPanelStable}
+          onToggleRightPanel={toggleRightPanelStable}
+          onToggleTerminal={toggleTerminalVisibilityStable}
+        />
       ) : null}
 
       <RevertConfirmHost

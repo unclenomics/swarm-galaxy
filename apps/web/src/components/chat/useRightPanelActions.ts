@@ -38,6 +38,7 @@ import { isBrowserSettingsReadError } from "../../browser/openFileInPreview";
 import { addBrowserSurface } from "../preview/addBrowserSurface";
 import { focusActivePanelTerminal, focusTerminal } from "../../lib/terminalFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import { setSmallScreenPanelOpenForWindow, useIsSmallScreen } from "../../lib/smallScreenPanels";
 import { subscribePreviewAction } from "../preview/previewActionBus";
 import { dockFloatingPreviewInPanel, panelBrowserTabId } from "../preview/agentOpenedPreviews";
 import type { threadPullRequestPanelTarget } from "../pullRequest/pullRequestDetail.logic";
@@ -53,6 +54,7 @@ interface RightPanelActionsInput {
   readonly activeRightPanelSurface: RightPanelSurface | null;
   readonly serverSettings: ServerSettings | null;
   readonly pullRequestPanelTarget: ReturnType<typeof threadPullRequestPanelTarget> | null;
+  readonly threadPanelOpen: boolean;
   readonly threadPanelPresentation: ThreadPanelPresentation;
   readonly isServerThread: boolean;
   /** A side chat pane; the main view already answers preview bus actions. */
@@ -116,6 +118,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
 
   // The window that shows this chat, whose panel and focus these actions move.
   const view = useOwnerWindow();
+  const isSmallScreen = useIsSmallScreen();
+  const markSmallScreenPanel = (panel: "rightPanel" | "threadDetails", open: boolean) => {
+    if (isSmallScreen) setSmallScreenPanelOpenForWindow(view, panel, open);
+  };
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const onToggleDiff = () => {
     if (!activeThreadRef) return false;
@@ -127,13 +133,18 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useDiffPanelStore.getState().byThreadKey[scopedThreadKey(activeThreadRef)]?.kind ===
         "tool-call";
     if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
-    if (diffOpen) return close(activeThreadRef);
+    if (diffOpen) {
+      markSmallScreenPanel("rightPanel", false);
+      return close(activeThreadRef);
+    }
+    markSmallScreenPanel("rightPanel", true);
     onDiffPanelOpen?.();
     open(activeThreadRef, "diff");
   };
   const onToggleDiffStable = useStableCallback(onToggleDiff);
   const createBrowserSurface = (profileId?: string, duplicateFrom?: PreviewSessionSnapshot) => {
     if (!activeThreadRef || !canOperatePreview) return;
+    markSmallScreenPanel("rightPanel", true);
     void addBrowserSurface({
       threadRef: activeThreadRef,
       openPreview,
@@ -162,6 +173,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const createBrowserSurfaceStable = useStableCallback(createBrowserSurface);
   const addDiffSurface = () => {
     if (!activeThreadRef || !diffAvailable) return;
+    markSmallScreenPanel("rightPanel", true);
     useDiffPanelStore.getState().selectDefaultScope(activeThreadRef);
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
@@ -173,16 +185,19 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const openChangesFromThreadPanelStable = useStableCallback(openChangesFromThreadPanel);
   const addFilesSurface = () => {
     if (!activeThreadRef || !activeProject) return;
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore.getState().open(activeThreadRef, "files");
   };
   const addFilesSurfaceStable = useStableCallback(addFilesSurface);
   const addPullRequestsSurface = () => {
     if (!activeThreadRef || !pullRequestsSurfaceAvailable) return;
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore.getState().open(activeThreadRef, "pull-requests");
   };
   const addPullRequestsSurfaceStable = useStableCallback(addPullRequestsSurface);
   const addSubagentsSurface = () => {
     if (!activeThreadRef || !subagentsSurfaceAvailable) return;
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore.getState().open(activeThreadRef, "subagents");
   };
   const addSubagentsSurfaceStable = useStableCallback(addSubagentsSurface);
@@ -192,11 +207,13 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       openDeviceSetupDialog(scopedThreadKey(activeThreadRef));
       return;
     }
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore.getState().open(activeThreadRef, "device");
   };
   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
   const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
     if (!activeThreadRef || !activeProject) return;
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
@@ -207,6 +224,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const keepFileSurfaceStable = useStableCallback(keepFileSurface);
   const closePreviewPanel = () => {
     if (!activeThreadRef) return;
+    markSmallScreenPanel("rightPanel", false);
     // A desktop page stays mounted and focused after the panel closes, so no focus loss is seen.
     const focusedTabId = view.document.activeElement?.getAttribute("data-preview-server-tab");
     if (
@@ -225,6 +243,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       return;
     }
     if (!canOperatePreview) return;
+    markSmallScreenPanel("rightPanel", true);
     const panelSurface = selectSelectedRightPanelSurface(
       useRightPanelStore.getState().byThreadKey,
       activeThreadRef,
@@ -243,6 +262,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const togglePreviewPanelStable = useStableCallback(togglePreviewPanel);
   const activateRightPanelSurface = (surface: RightPanelSurface) => {
     if (!activeThreadRef) return;
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore.getState().activateSurface(activeThreadRef, surface.id);
     dockFloatingPreviewInPanel(activeThreadRef);
     if (surface.kind === "preview" && surface.resourceId) {
@@ -276,7 +296,12 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       closePreviewPanel();
       return;
     }
-    useRightPanelStore.getState().toggleVisibility(activeThreadRef, view !== window);
+    markSmallScreenPanel("rightPanel", true);
+    const store = useRightPanelStore.getState();
+    const storedOpen = selectThreadRightPanelState(store.byThreadKey, activeThreadRef).isOpen;
+    if (!storedOpen) {
+      store.toggleVisibility(activeThreadRef, view !== window);
+    }
     dockFloatingPreviewInPanel(activeThreadRef);
     focusActivePanelTerminal(activeThreadRef);
   };
@@ -284,6 +309,22 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const toggleThreadPanel = () => {
     if (!activeThreadRef) return;
     const store = useRightPanelStore.getState();
+    if (isSmallScreen) {
+      const storeOpen = selectThreadPanelOpen(
+        store.threadPanelVisibilityByThreadKey,
+        activeThreadRef,
+        threadPanelPresentation,
+      );
+      const nextOpen = !(threadPanelPresentation === "inline" ? input.threadPanelOpen : storeOpen);
+      markSmallScreenPanel("threadDetails", nextOpen);
+      if (threadPanelPresentation === "inline") {
+        if (nextOpen) requestWorkspaceFocus({ area: "details" }, view.document);
+        else if (view.document.activeElement?.closest('[data-workspace-area="details"]'))
+          requestWorkspaceContentFocus(view.document);
+      }
+      store.setThreadPanelOpen(activeThreadRef, threadPanelPresentation, nextOpen);
+      return;
+    }
     if (threadPanelPresentation === "inline") {
       const open = selectThreadPanelOpen(
         store.threadPanelVisibilityByThreadKey,
@@ -335,6 +376,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const addPullRequestSurface = () => {
     if (!supportsPullRequests || activeThreadRef === null || pullRequestPanelTarget === null)
       return;
+    markSmallScreenPanel("rightPanel", true);
     useRightPanelStore
       .getState()
       .openPullRequest(activeThreadRef, withPullRequestUrlHost(pullRequestPanelTarget));
@@ -342,6 +384,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const addPullRequestSurfaceStable = useStableCallback(addPullRequestSurface);
   const onOpenToolDiffStable = useStableCallback((target: ToolCallDiffTarget) => {
     if (!isServerThread || !activeThreadRef) return;
+    markSmallScreenPanel("rightPanel", true);
     useDiffPanelStore.getState().selectToolCall(activeThreadRef, target);
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
