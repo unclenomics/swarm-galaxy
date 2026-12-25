@@ -217,16 +217,37 @@ function quoteBrowserArgument(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+// Steam injects 64-bit and 32-bit gameoverlayrenderer.so into LD_PRELOAD, making ld.so print
+// wrong-ELF-class errors to stderr before every 64-bit helper (failing browser preflight).
+function withoutSteamOverlayPreload(value: string): string | undefined {
+  const kept = value
+    .split(/[:\s]+/)
+    .filter((entry) => entry.length > 0 && !/(?:^|[/\\])gameoverlayrenderer\.so$/i.test(entry));
+  return kept.length > 0 ? kept.join(":") : undefined;
+}
+
+function copyAntigravityBaseEnvironment(baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    const upper = key.toUpperCase();
+    // Windows treats environment keys as case-insensitive. Remove aliases too.
+    if (removedEnvironmentKeys.has(upper)) continue;
+    if (upper === "LD_PRELOAD" && value !== undefined) {
+      const filtered = withoutSteamOverlayPreload(value);
+      if (filtered !== undefined) environment[key] = filtered;
+      continue;
+    }
+    environment[key] = value;
+  }
+  return environment;
+}
+
 function antigravityEnvironment(
   profile: AntigravityProfile,
   baseEnv: NodeJS.ProcessEnv,
   auth: AntigravityAuthConfig,
 ) {
-  const environment: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    // Windows treats environment keys as case-insensitive. Remove aliases too.
-    if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
-  }
+  const environment = copyAntigravityBaseEnvironment(baseEnv);
   // Put the GCP pair in settings.json because GOOGLE_API_KEY takes precedence in the environment.
   const credential =
     auth.authMethod === "gemini-api-key" && auth.apiKey
@@ -313,10 +334,7 @@ export function antigravityUsageEnvironment(
   home: string,
   caBundlePath: string | undefined,
 ) {
-  const environment: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
-  }
+  const environment = copyAntigravityBaseEnvironment(baseEnv);
   return {
     ...environment,
     ...(caBundlePath !== undefined &&
