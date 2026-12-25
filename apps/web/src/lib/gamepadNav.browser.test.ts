@@ -229,6 +229,26 @@ describe("gamepad navigation", () => {
     expect(fixture.current()).toBe(heldAt);
   });
 
+  it("prefers the standard-mapping pad over a non-standard pad enumerated first", () => {
+    using fixture = setup();
+    const sidebar = fixture.area("sidebar", 0);
+    fixture.area("composer", 2);
+    const raw = makePad();
+    raw.id = "Valve Software Steam Controller (Vendor: 28de Product: 1205)";
+    raw.mapping = "";
+    Object.defineProperty(navigator, "getGamepads", {
+      configurable: true,
+      value: () => [raw as unknown as Gamepad, fixture.pad as unknown as Gamepad],
+    });
+    raw.buttons[9] = { pressed: true, touched: true, value: 1 };
+    fixture.tick();
+    raw.buttons[9] = { pressed: false, touched: false, value: 0 };
+    fixture.tick();
+    expect(document.querySelector("#gamepad-hint")).toBeNull();
+    fixture.press(9); // Start on the standard pad in slot 1.
+    expect(fixture.current()).toBe(sidebar.control);
+    expect(sidebar.control.hasAttribute("data-gamepad-focus")).toBe(true);
+  });
   it("removes the controller UI and scheduled frames when stopped", () => {
     using fixture = setup();
     fixture.area("sidebar", 0);
