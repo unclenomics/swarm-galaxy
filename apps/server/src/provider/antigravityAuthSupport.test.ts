@@ -19,6 +19,7 @@ import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   type AntigravityAuthConfig,
   type AntigravityProfile,
+  antigravityUsageEnvironment,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
@@ -158,6 +159,31 @@ describe("Antigravity process environment", () => {
     });
     expect(personal.SSH_CONNECTION).toBe("127.0.0.1 0 127.0.0.1 0");
     expect(personal.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
+  });
+
+  it("strips Steam gameoverlayrenderer.so entries from LD_PRELOAD while keeping others", () => {
+    const steamOnly =
+      "/home/deck/.local/share/Steam/steamrt64/gameoverlayrenderer.so:/home/deck/.local/share/Steam/steamrt32/gameoverlayrenderer.so";
+    const mixed = `/usr/lib/libcustom.so ${steamOnly}`;
+    const spawnFor = (ldPreload: string) =>
+      buildAntigravityAcpSpawnInput({
+        installation: { executablePath: "/usr/bin/agy" },
+        profile,
+        cwd: "/project",
+        baseEnv: { PATH: "/usr/bin", LD_PRELOAD: ldPreload },
+      }).env ?? {};
+    const usageFor = (ldPreload: string): NodeJS.ProcessEnv =>
+      antigravityUsageEnvironment(
+        "linux",
+        { PATH: "/usr/bin", LD_PRELOAD: ldPreload },
+        "/home/deck/.gemini",
+        undefined,
+      );
+
+    expect(spawnFor(steamOnly).LD_PRELOAD).toBeUndefined();
+    expect(spawnFor(mixed).LD_PRELOAD).toBe("/usr/lib/libcustom.so");
+    expect(usageFor(steamOnly).LD_PRELOAD).toBeUndefined();
+    expect(usageFor(mixed).LD_PRELOAD).toBe("/usr/lib/libcustom.so");
   });
 });
 
