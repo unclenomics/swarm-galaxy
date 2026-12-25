@@ -1,10 +1,4 @@
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  OrbitIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, OrbitIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -12,8 +6,6 @@ import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-route
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -23,7 +15,6 @@ import {
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -41,16 +32,12 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { GALAXY_VIEW_NAME } from "../../state/galaxy";
-import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -192,12 +179,12 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
       onClick={(event) => {
         // Modified clicks open another tab or window.
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        // Already on the default Galaxy landing or home draft: skip redundant Back stops.
-        if (router.state.location.pathname === "/galaxy" || isHomeDraftOpen(router)) {
+        // Already on the default Galaxy landing: skip redundant Back stops.
+        if (router.state.location.pathname === "/galaxy") {
           event.preventDefault();
         }
       }}
-      to="/"
+      to="/galaxy"
     >
       <SidebarBrandMark onBackdrop={onBackdrop} />
     </Link>
@@ -253,24 +240,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
-  const pullRequestsSupported = usePullRequestsSupported();
-  const issuesSupported = useIssuesSupported();
-  const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
     }
-  };
-  const handlePullRequestsClick = () => {
-    closeMobileSidebar();
-    void navigate({
-      to: "/pull-requests",
-      search: readPullRequestListPreferences(),
-    });
-  };
-  const handleIssuesClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/issues", search: readIssueListPreferences() });
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
@@ -279,13 +252,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const handleGalaxyClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/galaxy" });
-  };
-
-  const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void navigate({ to: "/usage" });
   };
 
   const handleBackClick = () => {
@@ -327,27 +293,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={GALAXY_VIEW_NAME}
             onClick={handleGalaxyClick}
           />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

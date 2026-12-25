@@ -4,6 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { withGalaxyEmbedQuery } from "../../state/galaxy";
 import {
   applyGalaxyShellOpenMessage,
+  environmentSupportsGalaxyBoard,
+  hasGalaxyBoardCapability,
   isTrustedGalaxyFrameEvent,
   parseGalaxyBoardStatusMessage,
   parseGalaxyShellOpenMessage,
@@ -45,7 +47,34 @@ describe("withGalaxyEmbedQuery", () => {
   });
 });
 
-describe("resolveIndexGalaxyLanding", () => {
+describe("Galaxy board capability and index landing", () => {
+  it("checks environmentSupportsGalaxyBoard and hasGalaxyBoardCapability across connected peers", () => {
+    const primaryNoBoard = makeEnv("env-1", "connected", false);
+    const peerWithBoard = makeEnv("env-2", "connected", true);
+    const disconnectedPeer = makeEnv("env-3", "disconnected", true);
+
+    expect(environmentSupportsGalaxyBoard(peerWithBoard)).toBe(true);
+    expect(environmentSupportsGalaxyBoard(primaryNoBoard)).toBe(false);
+    expect(environmentSupportsGalaxyBoard(makeEnv("env-4", "connecting", null))).toBe(false);
+    expect(environmentSupportsGalaxyBoard(null)).toBe(false);
+
+    expect(
+      hasGalaxyBoardCapability({
+        environments: [primaryNoBoard, peerWithBoard],
+        connectedEnvironmentIds: [primaryNoBoard.environmentId, peerWithBoard.environmentId],
+        primary: primaryNoBoard,
+      }),
+    ).toBe(true);
+
+    expect(
+      hasGalaxyBoardCapability({
+        environments: [primaryNoBoard, disconnectedPeer],
+        connectedEnvironmentIds: [primaryNoBoard.environmentId],
+        primary: primaryNoBoard,
+      }),
+    ).toBe(false);
+  });
+
   it("lands on /galaxy when the primary environment supports galaxyBoard", () => {
     const primary = makeEnv("env-1", "connected", true);
     expect(
@@ -73,7 +102,7 @@ describe("resolveIndexGalaxyLanding", () => {
     ).toBe("galaxy");
   });
 
-  it("waits while primary serverConfig is still loading, then falls back to draft on timeout", () => {
+  it("always lands on /galaxy while primary serverConfig is still loading, timed out, or empty", () => {
     const primary = makeEnv("env-1", "connecting", null);
     expect(
       resolveIndexGalaxyLanding({
@@ -83,7 +112,7 @@ describe("resolveIndexGalaxyLanding", () => {
         expectsPrimary: true,
         timedOut: false,
       }),
-    ).toBe("wait");
+    ).toBe("galaxy");
 
     expect(
       resolveIndexGalaxyLanding({
@@ -93,10 +122,20 @@ describe("resolveIndexGalaxyLanding", () => {
         expectsPrimary: true,
         timedOut: true,
       }),
-    ).toBe("draft");
+    ).toBe("galaxy");
+
+    expect(
+      resolveIndexGalaxyLanding({
+        environments: [],
+        connectedEnvironmentIds: [],
+        primary: null,
+        expectsPrimary: false,
+        timedOut: false,
+      }),
+    ).toBe("galaxy");
   });
 
-  it("falls back to draft when no connected environment supports galaxyBoard", () => {
+  it("always lands on /galaxy even when no connected environment reports galaxyBoard", () => {
     const primary = makeEnv("env-1", "connected", false);
     expect(
       resolveIndexGalaxyLanding({
@@ -106,33 +145,51 @@ describe("resolveIndexGalaxyLanding", () => {
         expectsPrimary: true,
         timedOut: false,
       }),
-    ).toBe("draft");
+    ).toBe("galaxy");
   });
 });
 
 describe("Galaxy postMessage parsing and trust checks", () => {
-  it("parses valid sg-shell-open targets and rejects unknown ones", () => {
+  it("parses valid sg-shell-open targets and rejects abandoned or unknown ones", () => {
     expect(parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "chat" })).toEqual({
       type: "sg-shell-open",
       target: "chat",
     });
     expect(
-      parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "threads", open: true }),
+      parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "chat", open: true }),
     ).toEqual({
       type: "sg-shell-open",
-      target: "threads",
+      target: "chat",
       open: true,
+    });
+    expect(
+      parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "chat", open: false }),
+    ).toEqual({
+      type: "sg-shell-open",
+      target: "chat",
+      open: false,
+    });
+    expect(
+      parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "chat", open: "yes" }),
+    ).toEqual({
+      type: "sg-shell-open",
+      target: "chat",
     });
     expect(parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "settings" })).toEqual({
       type: "sg-shell-open",
       target: "settings",
     });
+    // Legacy T3 threads sidebar target is abandoned and rejected
+    expect(
+      parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "threads", open: true }),
+    ).toBeNull();
     expect(parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "other" })).toBeNull();
     expect(parseGalaxyShellOpenMessage({ type: "sg-deck-state", target: "chat" })).toBeNull();
     expect(parseGalaxyShellOpenMessage(null)).toBeNull();
+    expect(parseGalaxyShellOpenMessage("sg-shell-open")).toBeNull();
   });
 
-  it("parses sg-board-status unreachable messages", () => {
+  it("parses sg-board-status unreachable messages and normalizes optional origin", () => {
     expect(
       parseGalaxyBoardStatusMessage({
         type: "sg-board-status",
@@ -144,10 +201,31 @@ describe("Galaxy postMessage parsing and trust checks", () => {
       status: "unreachable",
       origin: "http://127.0.0.1:8766",
     });
+    expect(
+      parseGalaxyBoardStatusMessage({
+        type: "sg-board-status",
+        status: "unreachable",
+      }),
+    ).toEqual({
+      type: "sg-board-status",
+      status: "unreachable",
+    });
+    expect(
+      parseGalaxyBoardStatusMessage({
+        type: "sg-board-status",
+        status: "unreachable",
+        origin: "",
+      }),
+    ).toEqual({
+      type: "sg-board-status",
+      status: "unreachable",
+    });
     expect(parseGalaxyBoardStatusMessage({ type: "sg-board-status", status: "ok" })).toBeNull();
+    expect(parseGalaxyBoardStatusMessage({ type: "other", status: "unreachable" })).toBeNull();
+    expect(parseGalaxyBoardStatusMessage(null)).toBeNull();
   });
 
-  it("verifies both iframe source window and expected origin", () => {
+  it("verifies both iframe source window and expected origin across explicit, relative, and empty src", () => {
     const frameWindow = {} as Window;
     const otherWindow = {} as Window;
     const iframe = {
@@ -183,23 +261,78 @@ describe("Galaxy postMessage parsing and trust checks", () => {
         "http://127.0.0.1:3774/galaxy",
       ),
     ).toBe(false);
+    expect(
+      isTrustedGalaxyFrameEvent(
+        { source: frameWindow, origin: "http://127.0.0.1:3774" },
+        { contentWindow: null, src: iframe.src },
+        "http://127.0.0.1:3774/galaxy",
+      ),
+    ).toBe(false);
+
+    // Relative iframe src resolves against currentHref
+    expect(
+      isTrustedGalaxyFrameEvent(
+        { source: frameWindow, origin: "http://127.0.0.1:3774" },
+        { contentWindow: frameWindow, src: "/galaxy-board/?embed=t3" },
+        "http://127.0.0.1:3774/galaxy",
+      ),
+    ).toBe(true);
+
+    // Empty iframe src falls back to currentHref origin and rejects invalid/opaque origins
+    expect(
+      isTrustedGalaxyFrameEvent(
+        { source: frameWindow, origin: "http://127.0.0.1:3774" },
+        { contentWindow: frameWindow, src: "" },
+        "http://127.0.0.1:3774/galaxy",
+      ),
+    ).toBe(true);
+    expect(
+      isTrustedGalaxyFrameEvent(
+        { source: frameWindow, origin: "https://evil.example" },
+        { contentWindow: frameWindow, src: "" },
+        "http://127.0.0.1:3774/galaxy",
+      ),
+    ).toBe(false);
+    expect(
+      isTrustedGalaxyFrameEvent(
+        { source: frameWindow, origin: "null" },
+        { contentWindow: frameWindow, src: "" },
+        "about:blank",
+      ),
+    ).toBe(false);
+    expect(
+      isTrustedGalaxyFrameEvent(
+        { source: frameWindow, origin: "http://127.0.0.1:3774" },
+        { contentWindow: frameWindow, src: "" },
+        "not a valid url",
+      ),
+    ).toBe(false);
   });
 
-  it("dispatches sg-shell-open targets to chat dock, threads sidebar, and settings", () => {
+  it("dispatches sg-shell-open targets to chat dock (toggle + explicit) and settings", () => {
     const calls: string[] = [];
-    const sidebar = {
-      isMobile: false,
-      setOpen: (open: boolean) => calls.push(`sidebar:${open}`),
-      setOpenMobile: (open: boolean) => calls.push(`sidebar-mobile:${open}`),
-      toggleSidebar: () => calls.push("sidebar:toggle"),
-    };
 
     applyGalaxyShellOpenMessage(
       { type: "sg-shell-open", target: "chat" },
       {
         chatOpen: false,
         setChatOpen: (open) => calls.push(`chat:${open}`),
-        sidebar,
+        openSettings: () => calls.push("settings"),
+      },
+    );
+    applyGalaxyShellOpenMessage(
+      { type: "sg-shell-open", target: "chat" },
+      {
+        chatOpen: true,
+        setChatOpen: (open) => calls.push(`chat:${open}`),
+        openSettings: () => calls.push("settings"),
+      },
+    );
+    applyGalaxyShellOpenMessage(
+      { type: "sg-shell-open", target: "chat", open: true },
+      {
+        chatOpen: true,
+        setChatOpen: (open) => calls.push(`chat:${open}`),
         openSettings: () => calls.push("settings"),
       },
     );
@@ -208,25 +341,6 @@ describe("Galaxy postMessage parsing and trust checks", () => {
       {
         chatOpen: true,
         setChatOpen: (open) => calls.push(`chat:${open}`),
-        sidebar,
-        openSettings: () => calls.push("settings"),
-      },
-    );
-    applyGalaxyShellOpenMessage(
-      { type: "sg-shell-open", target: "threads" },
-      {
-        chatOpen: false,
-        setChatOpen: () => {},
-        sidebar,
-        openSettings: () => calls.push("settings"),
-      },
-    );
-    applyGalaxyShellOpenMessage(
-      { type: "sg-shell-open", target: "threads", open: true },
-      {
-        chatOpen: false,
-        setChatOpen: () => {},
-        sidebar: { ...sidebar, isMobile: true },
         openSettings: () => calls.push("settings"),
       },
     );
@@ -234,18 +348,11 @@ describe("Galaxy postMessage parsing and trust checks", () => {
       { type: "sg-shell-open", target: "settings" },
       {
         chatOpen: false,
-        setChatOpen: () => {},
-        sidebar,
+        setChatOpen: () => calls.push("unexpected-chat"),
         openSettings: () => calls.push("settings"),
       },
     );
 
-    expect(calls).toEqual([
-      "chat:true",
-      "chat:false",
-      "sidebar:toggle",
-      "sidebar-mobile:true",
-      "settings",
-    ]);
+    expect(calls).toEqual(["chat:true", "chat:false", "chat:true", "chat:false", "settings"]);
   });
 });

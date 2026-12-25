@@ -14,9 +14,9 @@ export interface GalaxyCapabilityEnvironment {
   } | null;
 }
 
-export type IndexGalaxyLandingDecision = "galaxy" | "wait" | "draft";
+export type IndexGalaxyLandingDecision = "galaxy";
 
-export type GalaxyShellOpenTarget = "chat" | "settings" | "threads";
+export type GalaxyShellOpenTarget = "chat" | "settings";
 
 export interface GalaxyShellOpenMessage {
   readonly type: "sg-shell-open";
@@ -50,49 +50,24 @@ export function hasGalaxyBoardCapability(input: {
 }
 
 /**
- * Decides whether `/` should land on `/galaxy`, wait for server capabilities, or fall back to
- * the stock T3 draft landing.
+ * In the GE-first shell, `/` always lands on `/galaxy` instead of falling back to legacy T3 chat
+ * drafts.
  */
-export function resolveIndexGalaxyLanding(input: {
+export function resolveIndexGalaxyLanding(_input: {
   readonly environments: ReadonlyArray<GalaxyCapabilityEnvironment>;
   readonly connectedEnvironmentIds: ReadonlyArray<EnvironmentId>;
   readonly primary: GalaxyCapabilityEnvironment | null;
   readonly expectsPrimary: boolean;
   readonly timedOut: boolean;
 }): IndexGalaxyLandingDecision {
-  if (hasGalaxyBoardCapability(input)) {
-    return "galaxy";
-  }
-  if (input.timedOut) {
-    return "draft";
-  }
-  if (input.primary === null && input.expectsPrimary) {
-    return "wait";
-  }
-  if (
-    input.primary !== null &&
-    input.primary.serverConfig === null &&
-    (input.primary.connection.phase === "available" ||
-      input.primary.connection.phase === "connecting" ||
-      input.primary.connection.phase === "connected")
-  ) {
-    return "wait";
-  }
-  const anyConnectedAwaitingConfig = input.environments.some(
-    (entry) =>
-      input.connectedEnvironmentIds.includes(entry.environmentId) && entry.serverConfig === null,
-  );
-  if (anyConnectedAwaitingConfig) {
-    return "wait";
-  }
-  return "draft";
+  return "galaxy";
 }
 
 export function parseGalaxyShellOpenMessage(data: unknown): GalaxyShellOpenMessage | null {
   if (!data || typeof data !== "object") return null;
   const record = data as Record<string, unknown>;
   if (record.type !== "sg-shell-open") return null;
-  if (record.target !== "chat" && record.target !== "settings" && record.target !== "threads") {
+  if (record.target !== "chat" && record.target !== "settings") {
     return null;
   }
   return typeof record.open === "boolean"
@@ -112,16 +87,10 @@ export function parseGalaxyBoardStatusMessage(data: unknown): GalaxyBoardStatusM
 export interface GalaxyShellHandlers {
   readonly chatOpen: boolean;
   readonly setChatOpen: (open: boolean) => void;
-  readonly sidebar: {
-    readonly isMobile: boolean;
-    readonly setOpen: (open: boolean) => void;
-    readonly setOpenMobile: (open: boolean) => void;
-    readonly toggleSidebar: () => void;
-  } | null;
   readonly openSettings: () => void;
 }
 
-/** Dispatches a validated `sg-shell-open` message onto the native T3 shell controls. */
+/** Dispatches a validated `sg-shell-open` message onto the GE-first shell controls. */
 export function applyGalaxyShellOpenMessage(
   message: GalaxyShellOpenMessage,
   handlers: GalaxyShellHandlers,
@@ -129,18 +98,6 @@ export function applyGalaxyShellOpenMessage(
   switch (message.target) {
     case "chat":
       handlers.setChatOpen(message.open ?? !handlers.chatOpen);
-      break;
-    case "threads":
-      if (!handlers.sidebar) break;
-      if (typeof message.open === "boolean") {
-        if (handlers.sidebar.isMobile) {
-          handlers.sidebar.setOpenMobile(message.open);
-        } else {
-          handlers.sidebar.setOpen(message.open);
-        }
-      } else {
-        handlers.sidebar.toggleSidebar();
-      }
       break;
     case "settings":
       handlers.openSettings();
@@ -164,7 +121,8 @@ export function isTrustedGalaxyFrameEvent(
     return event.origin === expectedOrigin;
   }
   try {
-    return event.origin === new URL(currentHref).origin;
+    const currentOrigin = new URL(currentHref).origin;
+    return currentOrigin !== "null" && event.origin === currentOrigin;
   } catch {
     return false;
   }
