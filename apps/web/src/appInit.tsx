@@ -355,8 +355,8 @@ export function startAppServices(): AppRouter {
   installIdleThreadPages();
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
-  // Controller navigation for the Deck tile; the trackpad stays a mouse.
-  startGamepadNav();
+  // Mouse-first Steam Deck controls: right-stick scroll, tab/subtab triggers, and 10-key bridge.
+  startGamepadNav({ router });
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
 

@@ -25,7 +25,7 @@ export interface SmallScreenPanelRailProps {
 
 /**
  * Compact docked toggle rail for <=1280x800 viewports so collapsed shell panels remain
- * one-click and gamepad-focusable without overlapping chat or composer content.
+ * one-click and accessible without overlapping chat or composer content.
  */
 export function SmallScreenPanelRail({
   threadPanelOpen,

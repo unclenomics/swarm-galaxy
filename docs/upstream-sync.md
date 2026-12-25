@@ -72,7 +72,7 @@ After resolving conflicts (Section 3) and passing the post-sync checklist (Secti
 | `apps/web/src/routeTree.gen.ts`                                                                                              | Take either side; run web build/dev so TanStack Router regenerates it cleanly with `/_chat.galaxy.tsx`.                                                                                                          |
 | `apps/web/src/i18n/translations/*.json`                                                                                      | Merge both sides, then run `vp run --filter @t3tools/web i18n:generate` and `vp run i18n:check`.                                                                                                                 |
 | `apps/web/src/components/{AppSidebarLayout,ChatView,SmallScreenPanelRail}.tsx`, `ui/sidebar.tsx`, `lib/smallScreenPanels.ts` | Keep upstream desktop (`>1280px`) layout changes; preserve `<=1280px` small-screen collapsed defaults, per-window `localStorage` persistence, and `SmallScreenPanelRail`.                                        |
-| `apps/web/src/lib/gamepadNav.ts`, `apps/web/src/appInit.tsx`                                                                 | Preserve standard-mapping pad preference, Select-reopens-collapsed-sidebar hook, and `startGamepadNav()` init call.                                                                                              |
+| `apps/web/src/lib/gamepadNav.ts`, `apps/web/src/appInit.tsx`                                                                 | Preserve mouse-first Steam Deck controls (no D-pad focus rings), standard-mapping pad preference, `/galaxy` `sg-deck-action` `postMessage` bridge, and `startGamepadNav({ router })` init call.                  |
 | `apps/server/src/provider/antigravityAuthSupport.ts`                                                                         | Keep `withoutSteamOverlayPreload` / `copyAntigravityBaseEnvironment` applied to both ACP spawn and usage environments.                                                                                           |
 | `packages/provider-opencode/*`, `packages/contracts/src/orchestratorMcp.ts`, `OrchestratorMcpService.ts`                     | Keep `allowedProviders` filtering across v1/v2 catalogs, `ensureThread`/`startTurn` enforcement, usage-limit scoping, and `subProvider` exposure.                                                                |
 
@@ -91,6 +91,7 @@ vp run i18n:check
 vp test run \
   scripts/lib/galaxy-brand.test.ts \
   apps/web/src/lib/smallScreenPanels.test.ts \
+  apps/web/src/lib/gamepadNav.test.ts \
   apps/server/src/galaxy/GalaxyBoardProxy.test.ts \
   apps/server/src/galaxy/boardRewrite.test.ts \
   apps/server/src/provider/antigravityAuthSupport.test.ts \
@@ -139,6 +140,6 @@ distrobox enter gedeb -- bash -lc '
 
 - [ ] **Linux AppImage launch (`1280x800` & `1200x800`):** Starts cleanly in Desktop Mode and Game Mode; window title/icon show **Swarm Galaxy**; all 4 shell panels (main sidebar, right panel, thread details, terminal drawer) start collapsed on first open, toggle cleanly via topbar or right-edge rail, and persist per window across reload. Desktop viewports (`>1280px`) retain default expanded sidebar/details layout.
 - [ ] **OOT webapp loading & Galaxy board:** `DesktopCustomFrontend` directory/server reload works without rebuilding Electron; `/galaxy` loads the local board through `/galaxy-board` only for environments advertising `galaxyBoard: true`.
-- [ ] **Steam Deck gamepad (GE-058):** With Steam Input set to _Gamepad with Mouse Trackpad_, standard-mapping pad wins over raw controller; Start shows legend, LB/RB cycles areas including small-screen panel controls/rail, Select opens a collapsed sidebar and focuses threads, X focuses composer, A activates, B backs out.
+- [ ] **Steam Deck mouse-first controls:** With Steam Input set to _Gravity Engine (Mouse-First)_ (`controller_neptune_gravity_engine.vdf`), right trackpad + left stick move the cursor (press / L3 = Left Click, D-pad Right / R3 = Right Click), right stick scrolls the hovered container or `/galaxy` iframe, L1/R1 & L2/R2 switch tabs/subtabs, and all 10 hotkeys (`D↑`, `D↓`, `D←`, `X`, `Y`, `Select`, `L4`–`R5`) forward to `/galaxy` via `sg-deck-action` or trigger T3 shell actions without any D-pad focus rings or OSK popups.
 - [ ] **Steam `LD_PRELOAD` (GE-072):** Launching via the Steam tile with Steam's `gameoverlayrenderer.so` in `LD_PRELOAD` succeeds for Antigravity sign-in, model refresh, and session start.
 - [ ] **OpenCode `allowedProviders` (GE-086):** Instances configured with `allowedProviders` list only permitted upstream providers, refuse disallowed model slugs before creating a session, scope usage limits correctly, and report `subProvider` in `orchestrator_capabilities`.
