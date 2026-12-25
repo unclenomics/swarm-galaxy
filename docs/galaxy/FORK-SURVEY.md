@@ -36,7 +36,7 @@ The board is passed through, not ported into React: it lives outside this public
 
 ## Syncing from upstream
 
-For the complete patch inventory, conflict playbook, CI/OOT guardrails, and post-sync verification checklist (including Linux AppImage builds in `gedeb`), see [docs/upstream-sync.md](../upstream-sync.md).
+For the complete patch inventory, conflict playbook, CI/OOT guardrails, and post-sync verification checklist (including Linux AppImage builds in `gedeb`), see [docs/upstream-sync.md](../upstream-sync.md). For the Windows installer (why it needs this fork's shell, how it is built, and what is not yet verified on Windows), see [WINDOWS-BUILD.md](./WINDOWS-BUILD.md).
 
 The repository has two remotes: `origin` is this fork, `upstream` is `https://github.com/pingdotgg/t3code.git`.
 

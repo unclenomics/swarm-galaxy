@@ -2,7 +2,7 @@
 
 How Swarm Galaxy stays synchronized with upstream [T3 Code](https://github.com/pingdotgg/t3code) without losing fork features, branding, CI safeguards, or Steam Deck / Linux stability.
 
-See also [docs/galaxy/FORK-SURVEY.md](./galaxy/FORK-SURVEY.md) for the high-level repository map and [docs/galaxy/STEAM-DECK-CONTROLS.md](./galaxy/STEAM-DECK-CONTROLS.md) for controller specifics.
+See also [docs/galaxy/FORK-SURVEY.md](./galaxy/FORK-SURVEY.md) for the high-level repository map, [docs/galaxy/STEAM-DECK-CONTROLS.md](./galaxy/STEAM-DECK-CONTROLS.md) for controller specifics, and [docs/galaxy/WINDOWS-BUILD.md](./galaxy/WINDOWS-BUILD.md) for the Windows x64 installer.
 
 ---
 
