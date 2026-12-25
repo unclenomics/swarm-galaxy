@@ -28,6 +28,7 @@ import serverPackageJson from "../../../server/package.json" with { type: "json"
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
+import * as DesktopEarlyElectronStartup from "../app/DesktopEarlyElectronStartup.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
@@ -144,6 +145,19 @@ const withoutWindowsDetectorLayers = (compatLayer: string | undefined): string |
     ?.split(" ")
     .filter((layer) => !/^Detectors/i.test(layer))
     .join(" ") || undefined;
+
+// Steam injects 64-bit and 32-bit gameoverlayrenderer.so into LD_PRELOAD, forcing the overlay
+// library into the Node backend and every child process (~151 MB PSS + /dev/shm leak).
+const withoutSteamOverlayPreload = (ldPreload: string | undefined): string | undefined => {
+  if (ldPreload === undefined) return undefined;
+  const kept = ldPreload
+    .split(/[:\s]+/)
+    .filter((entry) => entry.length > 0 && !/(?:^|[/\\])gameoverlayrenderer\.so$/i.test(entry));
+  return kept.length > 0 ? kept.join(":") : undefined;
+};
+
+const hasMaxOldSpaceSizeOption = (nodeOptions: string | undefined): boolean =>
+  nodeOptions !== undefined && /(?:^|\s)--max[-_]old[-_]space[-_]size(?:=|\s|$)/.test(nodeOptions);
 
 const getWslEnvEntryName = (entry: string): string => {
   const slashIndex = entry.indexOf("/");
@@ -547,6 +561,14 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     const backendExposure = yield* serverExposure.backendConfig;
     const hostEnv = yield* HostProcess.Environment;
+    const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
+    const useLinuxLowMemoryHeapLimit =
+      environment.platform === "linux" &&
+      DesktopEarlyElectronStartup.isLinuxLowMemoryHost({
+        env: hostEnv,
+        totalMemoryBytes: totalMemoryBytes(),
+      }) &&
+      !hasMaxOldSpaceSizeOption(hostEnv.NODE_OPTIONS);
 
     const bootstrap = {
       mode: "desktop" as const,
@@ -575,6 +597,9 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       executablePath: process.execPath,
       // Packaged builds have a separate cache; --require prevents cache settings leaking to provider subprocesses.
       args: [
+        ...(useLinuxLowMemoryHeapLimit
+          ? [`--max-old-space-size=${DesktopEarlyElectronStartup.LINUX_LOW_MEMORY_OLD_SPACE_MB}`]
+          : []),
         ...(environment.isPackaged ? ["--require", environment.compileCachePath] : []),
         environment.backendEntryPath,
         "--bootstrap-fd",
@@ -585,6 +610,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       env: {
         ...backendChildEnvPatch(),
         __COMPAT_LAYER: withoutWindowsDetectorLayers(hostEnv.__COMPAT_LAYER),
+        LD_PRELOAD: withoutSteamOverlayPreload(hostEnv.LD_PRELOAD),
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),

@@ -108,6 +108,7 @@ const LinuxDesktopEntryConfig = Config.all({
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const homeDirectory = yield* HostProcess.HomeDirectory;
+  const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
     Electron.app.on("child-process-gone", keepAliveAfterLastGpuFallback);
@@ -240,6 +241,10 @@ export const make = Effect.gen(function* () {
       if (linux.passwordStore !== null && linuxPasswordStoreCommandLine === null) {
         Electron.app.commandLine.appendSwitch("password-store", linux.passwordStore);
       }
+      const lowMemory = DesktopEarlyElectronStartup.isLinuxLowMemoryHost({
+        env: process.env,
+        totalMemoryBytes: totalMemoryBytes(),
+      });
       // Chromium keeps only the last --disable-features value, so pass the merged list.
       const disableFeatures = DesktopEarlyElectronStartup.resolveLinuxDisableFeaturesSwitch({
         env: process.env,
@@ -253,9 +258,20 @@ export const make = Effect.gen(function* () {
             timeout: 1000,
             maxBuffer: 64 * 1024,
           }),
+        lowMemory,
       });
       if (disableFeatures !== null) {
         Electron.app.commandLine.appendSwitch("disable-features", disableFeatures);
+      }
+      if (lowMemory) {
+        for (const [
+          switchName,
+          switchValue,
+        ] of DesktopEarlyElectronStartup.resolveLinuxLowMemorySwitches({
+          commandLine: Electron.app.commandLine,
+        })) {
+          Electron.app.commandLine.appendSwitch(switchName, switchValue);
+        }
       }
       // Enable Chromium's Linux speech-dispatcher bridge so window.speechSynthesis works on SteamOS/Linux.
       if (!Electron.app.commandLine.hasSwitch("enable-speech-dispatcher")) {

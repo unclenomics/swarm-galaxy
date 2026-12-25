@@ -1,3 +1,4 @@
+import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import {
@@ -146,6 +147,9 @@ function isPointOverCrossOriginIframe(x: number, y: number): boolean {
 }
 
 export function GalaxyMagnifier() {
+  const routePathname = useLocation({ select: (location) => location.pathname });
+  const routePathnameRef = useRef(routePathname);
+  const syncGamepadPollingRef = useRef<(() => void) | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const warpRef = useRef<HTMLDivElement | null>(null);
   const coreRef = useRef<HTMLDivElement | null>(null);
@@ -809,6 +813,12 @@ export function GalaxyMagnifier() {
       }
     };
 
+    function isBoardIframeHandlingGamepad(): boolean {
+      const currentPathname = routePathnameRef.current || window.location.pathname;
+      if (currentPathname !== "/galaxy" && currentPathname !== "/galaxy/") return false;
+      return document.querySelector("iframe[data-galaxy-board-frame]") !== null;
+    }
+
     function stopGamepadLoop(): void {
       if (gamepadRafId) {
         window.cancelAnimationFrame(gamepadRafId);
@@ -824,6 +834,10 @@ export function GalaxyMagnifier() {
 
     function pollGamepadFrame(ts: number): void {
       gamepadRafId = 0;
+      if (isBoardIframeHandlingGamepad()) {
+        stopGamepadLoop();
+        return;
+      }
       const pads =
         typeof navigator !== "undefined" && typeof navigator.getGamepads === "function"
           ? navigator.getGamepads()
@@ -888,6 +902,10 @@ export function GalaxyMagnifier() {
     }
 
     function maybeStartGamepadLoop(): void {
+      if (isBoardIframeHandlingGamepad()) {
+        stopGamepadLoop();
+        return;
+      }
       if (gamepadRafId) return;
       const pads =
         typeof navigator !== "undefined" && typeof navigator.getGamepads === "function"
@@ -898,6 +916,8 @@ export function GalaxyMagnifier() {
         gamepadRafId = window.requestAnimationFrame(pollGamepadFrame);
       }
     }
+
+    syncGamepadPollingRef.current = maybeStartGamepadLoop;
 
     const onGamepadConnected = () => {
       maybeStartGamepadLoop();
@@ -983,6 +1003,7 @@ export function GalaxyMagnifier() {
 
       cancelAltHold();
       stopGamepadLoop();
+      syncGamepadPollingRef.current = null;
       if (animRafId) {
         window.cancelAnimationFrame(animRafId);
         animRafId = 0;
@@ -994,6 +1015,12 @@ export function GalaxyMagnifier() {
       }
     };
   }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switches gamepad L3 polling ownership whenever navigation enters or leaves /galaxy
+  useEffect(() => {
+    routePathnameRef.current = routePathname;
+    syncGamepadPollingRef.current?.();
+  }, [routePathname]);
 
   return (
     <>

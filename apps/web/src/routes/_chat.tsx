@@ -39,7 +39,7 @@ function ChatRouteLayout() {
         <ThreadRouteView target={shownTarget} background={modalOpen} />
       ) : showGalaxy ? (
         <div className="flex min-h-0 min-w-0 flex-1" inert={modalOpen}>
-          <GalaxyPage />
+          <GalaxyPage paused={modalOpen} />
         </div>
       ) : modalOpen ? (
         <SidebarInset className="h-dvh" />
