@@ -4,6 +4,29 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 
+export const GALAXY_HOME_PATH = "/galaxy";
+
+export function isGalaxyPage(pathname: string) {
+  return pathname === GALAXY_HOME_PATH || pathname === `${GALAXY_HOME_PATH}/`;
+}
+
+/** Legacy T3 chat/thread/index routes that Settings/Usage must never return to in the GE-first shell. */
+export function isLegacyChatReturnPath(pathname: string) {
+  return (
+    pathname === "/" ||
+    pathname === "/new" ||
+    pathname === "/new/" ||
+    pathname.startsWith("/draft/") ||
+    pathname.startsWith("/threads/") ||
+    pathname.startsWith("/linked/")
+  );
+}
+
+function isGalaxyHref(href: string): boolean {
+  const pathname = href.split(/[?#]/, 1)[0] ?? "";
+  return isGalaxyPage(pathname);
+}
+
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
   return (
@@ -99,6 +122,8 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     const isOverAppModal = appModalEntryKeys.length > 0;
     appModalEntryKeys = [];
     const returnLocation = appModalReturnLocations.at(-1);
+    const threadTarget = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+    const isLegacyChatReturn = threadTarget !== null || isLegacyChatReturnPath(pathname);
     // Leaving the importer forward closes Settings too: step back to the page Settings opened
     // over and push again, so the modal's entries are dropped as when Settings closes.
     if (
@@ -107,12 +132,15 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       returnLocation?.isHistoryEntry &&
       returnLocation.historyIndex >= initialHistoryIndex
     ) {
-      const { href } = router.state.location;
+      const targetHref = isLegacyChatReturn ? GALAXY_HOME_PATH : router.state.location.href;
       const unsubscribe = router.history.subscribe(() => {
         unsubscribe();
-        void router.navigate({ href });
+        void router.navigate({ href: targetHref });
       });
       router.history.go(returnLocation.historyIndex - historyIndex);
+      return;
+    }
+    if (isLegacyChatReturn) {
       return;
     }
     const href = withoutAssistantCitationHash(router.state.location.href);
@@ -120,7 +148,7 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       href,
       historyIndex,
       isHistoryEntry: href === router.state.location.href,
-      threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
+      threadTarget: null,
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
     if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
@@ -149,31 +177,63 @@ export function getAppModalReturnThreadTarget() {
 export function isAppModalReturningToGalaxy(): boolean {
   const href = appModalReturnLocations.at(-1)?.href;
   if (!href) return false;
-  const pathname = href.split(/[?#]/, 1)[0] ?? "";
-  return pathname === "/galaxy" || pathname === "/galaxy/";
+  return isGalaxyHref(href);
 }
 
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
+  return () => {
+    const target =
+      mainAppHref && !isLegacyChatReturnPath(mainAppHref.split(/[?#]/, 1)[0] ?? "")
+        ? mainAppHref
+        : GALAXY_HOME_PATH;
+    return navigate({ href: target });
+  };
 }
 
-/** Leaves Settings or Usage for the page that opened it. */
+/** Closes Settings or Usage directly to `/galaxy`, preserving a mounted `/galaxy` entry when present. */
+export function useReturnToGalaxy() {
+  const navigate = useNavigate();
+  const closeAppModal = useCloseAppModal();
+  return () => {
+    if (isAppModalReturningToGalaxy()) {
+      return closeAppModal();
+    }
+    dismissAppModalEntries(appModalEntryKeys);
+    appModalEntryKeys = [];
+    return navigate({ href: GALAXY_HOME_PATH, replace: true });
+  };
+}
+
+/** Leaves Settings or Usage for the page that opened it, defaulting cleanly to `/galaxy`. */
 export function useCloseAppModal() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
     const returnLocation = appModalReturnLocations.at(-1);
-    const href = returnLocation?.href ?? "/";
-    const returnIndex = returnLocation?.isHistoryEntry ? returnLocation.historyIndex : Number.NaN;
+    const candidateHref = returnLocation?.href;
+    const candidatePathname = candidateHref?.split(/[?#]/, 1)[0] ?? "";
+    const isValidReturn =
+      returnLocation !== undefined &&
+      returnLocation.threadTarget === null &&
+      !isLegacyChatReturnPath(candidatePathname);
+    if (!isValidReturn) {
+      dismissAppModalEntries(appModalEntryKeys);
+      appModalEntryKeys = [];
+      return navigate({ href: GALAXY_HOME_PATH, replace: true });
+    }
+    const href = returnLocation.href;
+    const returnIndex = returnLocation.isHistoryEntry ? returnLocation.historyIndex : Number.NaN;
     const steps = router.state.location.state.__TSR_index - returnIndex;
     // Written as a negated comparison so a missing (NaN) history index also falls back to
     // client navigation.
     if (!(returnIndex >= initialHistoryIndex && steps > 0))
       return navigate({ href, replace: true });
-    // Stepping back past this document's first entry reloads the page, so return to that entry
-    // itself: the modal stays a forward stop rather than becoming a duplicate back stop.
-    if (returnIndex === initialHistoryIndex) {
+    // Stepping back past this document's first entry reloads the page, and stepping past a
+    // mounted /galaxy entry to an earlier route (e.g. /pair or /welcome) would unmount
+    // GalaxyPage and reload the board iframe. Step directly back to the return entry and
+    // dismiss the modal entries so Forward does not reopen Settings.
+    if (returnIndex === initialHistoryIndex || isGalaxyHref(href)) {
       dismissAppModalEntries(appModalEntryKeys);
       return router.history.go(-steps);
     }

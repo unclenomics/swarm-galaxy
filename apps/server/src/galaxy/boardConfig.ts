@@ -1,4 +1,4 @@
-import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
+import { isPrivateNetworkHost, isWildcardHost } from "@t3tools/shared/hostClassification";
 import * as Config from "effect/Config";
 
 const DEFAULT_BOARD_URL = "http://127.0.0.1:8766";
@@ -6,13 +6,14 @@ const DEFAULT_BOARD_URL = "http://127.0.0.1:8766";
 /**
  * Resolves the configured Swarm Galaxy board origin.
  * Allows loopback (including custom ports) and private LAN / tailnet origins over http(s)
- * while rejecting public internet hosts and non-web protocols.
+ * while rejecting public internet hosts, wildcard bind addresses, and non-web protocols.
  */
 export const resolveBoardOrigin = (configured: string): string | undefined => {
   const trimmed = configured.trim();
   if (!URL.canParse(trimmed)) return undefined;
   const url = new URL(trimmed);
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  if (isWildcardHost(url.hostname)) return undefined;
   return isPrivateNetworkHost(url.hostname) ? url.origin : undefined;
 };
 

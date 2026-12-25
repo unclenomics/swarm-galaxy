@@ -257,6 +257,10 @@ export const make = Effect.gen(function* () {
       if (disableFeatures !== null) {
         Electron.app.commandLine.appendSwitch("disable-features", disableFeatures);
       }
+      // Enable Chromium's Linux speech-dispatcher bridge so window.speechSynthesis works on SteamOS/Linux.
+      if (!Electron.app.commandLine.hasSwitch("enable-speech-dispatcher")) {
+        Electron.app.commandLine.appendSwitch("enable-speech-dispatcher");
+      }
     }
 
     return { linux, linuxPasswordStoreCommandLine };

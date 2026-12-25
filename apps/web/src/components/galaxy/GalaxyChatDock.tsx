@@ -1,155 +1,217 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
-import { ArrowUpRightIcon, PanelLeftIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ListIcon, PlusIcon, XIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
-import { ComposerHandleContext } from "../../composerHandleContext";
 import { useClientSettings } from "../../hooks/useSettings";
-import type { SideChatParentPanel } from "../../lib/sideChatPane";
-import { useVisibleThreadShells } from "../../state/entities";
 import { cn } from "../../lib/utils";
-import { useEnvironments } from "../../state/environments";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useUiStateStore } from "../../uiStateStore";
-import ChatView from "../ChatView";
-import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { useOptionalSidebar } from "../ui/sidebar";
-import { toastManager } from "../ui/toast";
+import { GalaxyChatView } from "./GalaxyChatView";
+import {
+  deriveThreadStatusKind,
+  formatGalaxyThreadLabel,
+  galaxyThreadKeyOf,
+  GalaxyThreadList,
+  ThreadStatusDot,
+} from "./GalaxyThreadList";
+import { GalaxyTtsControls } from "./GalaxyTtsControls";
+import { speakText } from "./galaxyTts";
 import { useGalaxyViewState } from "./galaxyViewState";
 
-const PICKER_LIMIT = 30;
-
-const threadRefOf = (thread: EnvironmentThreadShell) =>
-  scopeThreadRef(thread.environmentId, thread.id);
-const keyOf = (thread: EnvironmentThreadShell) => scopedThreadKey(threadRefOf(thread));
-
-/** The chat beside the board: the thread's own chat view, with a way out to the full one. */
-export function GalaxyChatDock({
-  overlay,
-  onClose,
-}: {
+export interface GalaxyChatDockProps {
   /** Floats over the board, so a small screen's board does not reflow around the chat. */
   readonly overlay: boolean;
   readonly onClose: () => void;
-}) {
+  /** Optional controlled open state; defaults to true when mounted. */
+  readonly open?: boolean | undefined;
+  /** Optional header slot where plugins like galaxyTts read-aloud toggle plug in cleanly. */
+  readonly headerSlot?: ReactNode | undefined;
+  /** Optional callback receiving the latest assistant text of the active thread (e.g. for TTS). */
+  readonly onLatestAssistantText?:
+    | ((text: string | null, threadKey?: string | null) => void)
+    | undefined;
+}
+
+/**
+ * Compact, self-contained Chat + Threads panel living inside the Galaxy Chat menu.
+ * Replaces the legacy T3 ChatView/sidebar dock with fast thread switching, live status,
+ * model selection, and model speed controls.
+ */
+export function GalaxyChatDock({
+  overlay,
+  onClose,
+  open = true,
+  headerSlot,
+  onLatestAssistantText,
+}: GalaxyChatDockProps) {
   const gt = useGT();
-  const navigate = useNavigate();
-  const sidebar = useOptionalSidebar();
   const [view, updateView] = useGalaxyViewState();
   const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const projects = useProjects();
   const sortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const visitedAt = useUiStateStore((state) => state.threadLastVisitedAtById);
+
+  const visibleThreadShells = useVisibleThreadShells(open);
+
+  const [showThreads, setShowThreads] = useState(false);
+  const [draftMode, setDraftMode] = useState(false);
+  const [latestAssistantText, setLatestAssistantText] = useState<string | null>(null);
+
+  const handleSpeakMessage = (text: string) => {
+    void speakText(text, { force: true });
+  };
+
+  if (!open) return null;
+
   const threads = sortThreads(
-    filterSearchableThreads(useVisibleThreadShells()).filter(
-      (thread) => thread.archivedAt === null,
-    ),
+    filterSearchableThreads(visibleThreadShells).filter((thread) => thread.archivedAt === null),
     sortOrder,
   );
 
   const visited = (thread: EnvironmentThreadShell) =>
-    Date.parse(visitedAt[keyOf(thread)] ?? "") || 0;
+    Date.parse(visitedAt[galaxyThreadKeyOf(thread)] ?? "") || 0;
   const lastOpened = threads.reduce<EnvironmentThreadShell | null>(
     (latest, thread) =>
       visited(thread) > (latest === null ? 0 : visited(latest)) ? thread : latest,
     null,
   );
-  const selected =
-    threads.find((thread) => keyOf(thread) === view.chatThreadKey) ?? lastOpened ?? threads[0];
-  const recent = threads.slice(0, PICKER_LIMIT);
-  const choices = selected && !recent.includes(selected) ? [selected, ...recent] : recent;
 
-  const labelOf = (thread: EnvironmentThreadShell) => {
-    const server = environments.find((entry) => entry.environmentId === thread.environmentId);
-    return environments.length > 1 && server ? `${thread.title} · ${server.label}` : thread.title;
+  const selected = draftMode
+    ? null
+    : (threads.find((thread) => galaxyThreadKeyOf(thread) === view.chatThreadKey) ??
+      lastOpened ??
+      threads[0] ??
+      null);
+
+  const selectedKey = selected ? galaxyThreadKeyOf(selected) : null;
+  const fallbackEnvironmentId: EnvironmentId | null =
+    (view.environmentId as EnvironmentId | null) ??
+    primaryEnvironmentId ??
+    environments[0]?.environmentId ??
+    null;
+  const defaultProject =
+    projects.find((project) => project.environmentId === fallbackEnvironmentId) ??
+    projects[0] ??
+    null;
+
+  const handleSelectThread = (threadKey: string) => {
+    setDraftMode(false);
+    setShowThreads(false);
+    updateView({ chatThreadKey: threadKey });
   };
 
-  const openFullChat = (ref: ScopedThreadRef) =>
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  const handleNewChat = () => {
+    setDraftMode(true);
+    setShowThreads(false);
+  };
 
-  const panelFor = (ref: ScopedThreadRef): SideChatParentPanel => ({
-    hostRef: ref,
-    // The dock has no side panel or terminal; the full chat has both.
-    openToolDiff: () => openFullChat(ref),
-    runShellCommand: () => {
-      openFullChat(ref);
-      toastManager.add({ type: "info", title: gt`Commands run from the full chat` });
-    },
-  });
+  const handleThreadCreated = (threadKey: string) => {
+    setDraftMode(false);
+    setShowThreads(false);
+    updateView({ chatThreadKey: threadKey });
+  };
+
+  const handleLatestAssistantText = (text: string | null) => {
+    setLatestAssistantText(text);
+    onLatestAssistantText?.(text, selectedKey);
+  };
+
+  const resolvedHeaderSlot =
+    headerSlot !== undefined ? (
+      headerSlot
+    ) : (
+      <GalaxyTtsControls latestAssistantText={latestAssistantText} />
+    );
 
   return (
     <aside
       aria-label={gt({ context: "sidebar with a chat thread" })`Chat`}
+      data-galaxy-chat-dock=""
       className={cn(
-        "flex min-h-0 w-[26rem] max-w-full shrink-0 flex-col border-l border-border bg-background",
-        overlay && "absolute inset-y-0 right-0 z-10 shadow-lg",
+        "flex min-h-0 w-[26rem] max-w-full shrink-0 flex-col overflow-hidden border-l border-border bg-background",
+        overlay && "absolute inset-y-0 right-0 z-10 shadow-xl",
       )}
     >
+      {/* Compact single-row header */}
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 px-2">
-        {sidebar ? (
-          <Button
-            variant="ghost-muted"
-            size="icon-sm"
-            aria-label={gt`Toggle main sidebar`}
-            onClick={sidebar.toggleSidebar}
-          >
-            <PanelLeftIcon />
-          </Button>
-        ) : null}
-        {selected ? (
-          <Select
-            value={keyOf(selected)}
-            onValueChange={(value) => {
-              if (value !== null) updateView({ chatThreadKey: value });
-            }}
-          >
-            <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={gt`Thread`}>
-              <SelectValue>{labelOf(selected)}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {choices.map((thread) => (
-                <SelectItem key={keyOf(thread)} value={keyOf(thread)}>
-                  {labelOf(thread)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        ) : (
-          <span className="flex-1" />
-        )}
+        <Button
+          variant={showThreads ? "secondary" : "ghost-muted"}
+          size="icon-sm"
+          aria-label={showThreads ? gt`Back to chat` : gt`Show chats`}
+          aria-pressed={showThreads}
+          onClick={() => setShowThreads((prev) => !prev)}
+          data-galaxy-toggle-threads=""
+        >
+          {showThreads ? <ChevronLeftIcon /> : <ListIcon />}
+        </Button>
+
+        <button
+          type="button"
+          onClick={() => setShowThreads((prev) => !prev)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs font-medium text-foreground hover:bg-muted/60"
+        >
+          {showThreads ? (
+            <span className="truncate">
+              {gt`Chats`} ({threads.length})
+            </span>
+          ) : selected ? (
+            <>
+              <ThreadStatusDot status={deriveThreadStatusKind(selected)} />
+              <span className="truncate">{formatGalaxyThreadLabel(selected, environments)}</span>
+            </>
+          ) : (
+            <span className="truncate text-muted-foreground">{gt`New chat`}</span>
+          )}
+        </button>
+
         <Button
           variant="ghost-muted"
           size="icon-sm"
-          aria-label={gt`Open in main view`}
-          disabled={!selected}
-          onClick={() => selected && openFullChat(threadRefOf(selected))}
+          aria-label={gt`New chat`}
+          onClick={handleNewChat}
+          data-galaxy-header-new-chat=""
         >
-          <ArrowUpRightIcon />
+          <PlusIcon />
         </Button>
+
+        {resolvedHeaderSlot ? (
+          <div className="flex shrink-0 items-center" data-galaxy-header-slot="">
+            {resolvedHeaderSlot}
+          </div>
+        ) : null}
+
         <Button variant="ghost-muted" size="icon-sm" aria-label={gt`Close`} onClick={onClose}>
           <XIcon />
         </Button>
       </div>
-      {selected ? (
-        <div key={keyOf(selected)} className="flex min-h-0 flex-1 flex-col">
-          <BackgroundThreadContext value>
-            <ComposerHandleContext value={null}>
-              <ChatView
-                environmentId={selected.environmentId}
-                threadId={selected.id}
-                routeKind="server"
-                embedded={panelFor(threadRefOf(selected))}
-              />
-            </ComposerHandleContext>
-          </BackgroundThreadContext>
-        </div>
+
+      {/* Body: either scrollable Thread List or active Chat View */}
+      {showThreads ? (
+        <GalaxyThreadList
+          threads={threads}
+          environments={environments}
+          selectedThreadKey={selectedKey}
+          isDraftSelected={draftMode}
+          sortOrder={sortOrder}
+          onSelectThread={handleSelectThread}
+          onNewChat={handleNewChat}
+        />
       ) : (
-        <p className="p-4 text-sm text-muted-foreground">{gt`No threads yet`}</p>
+        <GalaxyChatView
+          thread={selected}
+          environmentId={selected?.environmentId ?? fallbackEnvironmentId}
+          defaultProjectId={defaultProject?.id ?? null}
+          onThreadCreated={handleThreadCreated}
+          onLatestAssistantText={handleLatestAssistantText}
+          onSpeakMessage={handleSpeakMessage}
+        />
       )}
     </aside>
   );
