@@ -61,31 +61,26 @@ const WEB_ICON_TARGET_FILENAMES = {
   icon512Png: "icon-512x512.png",
 } as const;
 
+// This fork ships its own art. Upstream's brand files stay in the tree but are not packaged.
+export const GALAXY_ASSET_PATHS = {
+  linuxIconPng: "assets/galaxy/icon-1024.png",
+  macIconPng: "assets/galaxy/icon-macos-1024.png",
+  windowsIconIco: "assets/galaxy/windows.ico",
+} as const;
+
+const GALAXY_WEB_ICONS = {
+  faviconIco: "assets/galaxy/web-favicon.ico",
+  favicon16Png: "assets/galaxy/web-favicon-16x16.png",
+  favicon32Png: "assets/galaxy/web-favicon-32x32.png",
+  appleTouchIconPng: "assets/galaxy/web-apple-touch-180.png",
+  icon192Png: "assets/galaxy/web-icon-192x192.png",
+  icon512Png: "assets/galaxy/web-icon-512x512.png",
+} as const;
+
 const WEB_ICON_SOURCE_PATHS_BY_BRAND = {
-  development: {
-    faviconIco: BRAND_ASSET_PATHS.developmentWebFaviconIco,
-    favicon16Png: BRAND_ASSET_PATHS.developmentWebFavicon16Png,
-    favicon32Png: BRAND_ASSET_PATHS.developmentWebFavicon32Png,
-    appleTouchIconPng: BRAND_ASSET_PATHS.developmentWebAppleTouchIconPng,
-    icon192Png: BRAND_ASSET_PATHS.developmentWebIcon192Png,
-    icon512Png: BRAND_ASSET_PATHS.developmentWebIcon512Png,
-  },
-  nightly: {
-    faviconIco: BRAND_ASSET_PATHS.nightlyWebFaviconIco,
-    favicon16Png: BRAND_ASSET_PATHS.nightlyWebFavicon16Png,
-    favicon32Png: BRAND_ASSET_PATHS.nightlyWebFavicon32Png,
-    appleTouchIconPng: BRAND_ASSET_PATHS.nightlyWebAppleTouchIconPng,
-    icon192Png: BRAND_ASSET_PATHS.nightlyWebIcon192Png,
-    icon512Png: BRAND_ASSET_PATHS.nightlyWebIcon512Png,
-  },
-  production: {
-    faviconIco: BRAND_ASSET_PATHS.productionWebFaviconIco,
-    favicon16Png: BRAND_ASSET_PATHS.productionWebFavicon16Png,
-    favicon32Png: BRAND_ASSET_PATHS.productionWebFavicon32Png,
-    appleTouchIconPng: BRAND_ASSET_PATHS.productionWebAppleTouchIconPng,
-    icon192Png: BRAND_ASSET_PATHS.productionWebIcon192Png,
-    icon512Png: BRAND_ASSET_PATHS.productionWebIcon512Png,
-  },
+  development: GALAXY_WEB_ICONS,
+  nightly: GALAXY_WEB_ICONS,
+  production: GALAXY_WEB_ICONS,
 } as const satisfies Record<WebAssetBrand, Record<keyof typeof WEB_ICON_TARGET_FILENAMES, string>>;
 
 export function resolveWebIconOverrides(

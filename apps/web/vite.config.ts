@@ -14,6 +14,7 @@ import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
+import { galaxyBrandPlugins } from "../../scripts/lib/galaxy-brand";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
@@ -461,6 +462,8 @@ export default defineConfig(({ command, mode }) => {
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
       bundledDev ? bundledDevStableNamesPlugin() : undefined,
+      // Tests read upstream's own strings.
+      process.env.VITEST ? undefined : galaxyBrandPlugins(import.meta.url, "gt-react"),
     ],
     optimizeDeps: {
       include: [

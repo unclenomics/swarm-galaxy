@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<g transform="translate(0 0) scale(1)">
+  <rect width="1024" height="1024" rx="224" fill="url(#sky)"/>
+  <defs>
+    <radialGradient id="core" cx="0.4" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#fff0c4"/><stop offset="0.5" stop-color="#ffb23f"/><stop offset="1" stop-color="#f2643a"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop offset="0.35" stop-color="#ffaa3b" stop-opacity="0.55"/><stop offset="1" stop-color="#ffaa3b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2458"/><stop offset="1" stop-color="#090c1f"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-20 512 512)"><circle cx="680.6" cy="546.2" r="46.0" fill="#ffd27a"/><circle cx="679.8" cy="612.6" r="43.2" fill="#ffd27a"/><circle cx="651.7" cy="680.9" r="40.4" fill="#ffb4a0"/><circle cx="595.4" cy="740.0" r="37.6" fill="#ffb4a0"/><circle cx="514.9" cy="778.4" r="34.8" fill="#c9a8ff"/><circle cx="418.2" cy="786.4" r="32.0" fill="#c9a8ff"/><circle cx="317.5" cy="758.0" r="29.2" fill="#93a6ff"/><circle cx="226.6" cy="691.6" r="26.4" fill="#93a6ff"/><circle cx="160.0" cy="591.3" r="23.6" fill="#66d9c2"/><circle cx="130.3" cy="466.6" r="20.8" fill="#66d9c2"/><circle cx="146.1" cy="331.5" r="18.0" fill="#66d9c2"/><circle cx="343.4" cy="477.8" r="46.0" fill="#ffd27a"/><circle cx="344.2" cy="411.4" r="43.2" fill="#ffd27a"/><circle cx="372.3" cy="343.1" r="40.4" fill="#ffb4a0"/><circle cx="428.6" cy="284.0" r="37.6" fill="#ffb4a0"/><circle cx="509.1" cy="245.6" r="34.8" fill="#c9a8ff"/><circle cx="605.8" cy="237.6" r="32.0" fill="#c9a8ff"/><circle cx="706.5" cy="266.0" r="29.2" fill="#93a6ff"/><circle cx="797.4" cy="332.4" r="26.4" fill="#93a6ff"/><circle cx="864.0" cy="432.7" r="23.6" fill="#66d9c2"/><circle cx="893.7" cy="557.4" r="20.8" fill="#66d9c2"/><circle cx="877.9" cy="692.5" r="18.0" fill="#66d9c2"/></g>
+  <circle cx="512" cy="512" r="210" fill="url(#glow)"/>
+  <circle cx="512" cy="512" r="112" fill="url(#core)"/><circle cx="196" cy="214" r="14" fill="#ffffff" opacity="0.8"/><circle cx="842" cy="232" r="18" fill="#ffffff" opacity="0.8"/><circle cx="178" cy="792" r="16" fill="#ffffff" opacity="0.8"/><circle cx="826" cy="806" r="11" fill="#ffffff" opacity="0.8"/><circle cx="612" cy="158" r="9" fill="#ffffff" opacity="0.8"/><circle cx="398" cy="872" r="9" fill="#ffffff" opacity="0.8"/>
+</g></svg>

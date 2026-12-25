@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.unclenomics.swarmgalaxy</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Swarm Galaxy</name>
+  <summary>Desktop app for coding agents with a board view for a swarm of workers</summary>
+  <developer id="io.github.unclenomics">
+    <name>Swarm Galaxy contributors</name>
+  </developer>
+  <description>
+    <p>
+      Swarm Galaxy is a desktop app for coding agents. Work with your existing
+      agent subscriptions, review code changes, run commands in your projects
+      and watch a swarm of workers on one board.
+    </p>
+    <p>
+      An unofficial fork of T3 Code. Not affiliated with, endorsed by or
+      maintained by T3 Tools, Inc.
+    </p>
+  </description>
+  <launchable type="desktop-id">swarm-galaxy.desktop</launchable>
+  <icon type="stock">swarm-galaxy</icon>
+  <provides>
+    <binary>swarm-galaxy</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <url type="homepage">https://github.com/unclenomics/swarm-galaxy</url>
+  <url type="vcs-browser">https://github.com/unclenomics/swarm-galaxy</url>
+</component>
