@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { RotateCwIcon, SettingsIcon } from "lucide-react";
+import { MessagesSquareIcon, RotateCwIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -269,10 +269,72 @@ export function GalaxyPage() {
       {...workspaceAreaProps("galaxy", 1)}
       className="h-dvh min-h-0 w-full overflow-hidden overscroll-y-none"
     >
-      <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background sm:flex-row">
+        {/* Phone shell bar (<640px): the mobile SWARM CONTROL board has no Chat/Settings rail,
+            so phones need direct toggles while desktop & Steam Deck stay headerless. */}
+        <header
+          data-galaxy-phone-bar=""
+          className="flex shrink-0 items-center gap-1.5 border-b border-border bg-background px-3 py-1.5 sm:hidden"
+          style={{ paddingTop: "calc(0.375rem + env(safe-area-inset-top))" }}
+        >
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+            {GALAXY_VIEW_NAME}
+          </span>
+          {environment !== null && withBoard.length > 1 ? (
+            <Select
+              value={environment.environmentId}
+              onValueChange={(value) => {
+                if (value !== null) updateView({ environmentId: value });
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-auto min-w-0 max-w-36"
+                aria-label={gt({ context: "a T3 Code server to pick" })`Environment`}
+              >
+                <SelectValue>{environment.label}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {withBoard.map((entry) => (
+                  <SelectItem key={entry.environmentId} value={entry.environmentId}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`Reload board`}
+            disabled={environment === null}
+            onClick={reload}
+          >
+            <RotateCwIcon />
+          </Button>
+          <Button
+            size="sm"
+            variant={chatOpen ? "secondary" : "outline"}
+            aria-pressed={chatOpen}
+            data-galaxy-shell-toggle="chat"
+            onClick={() => updateView({ chatOpen: !chatOpen })}
+          >
+            <MessagesSquareIcon />
+            <span>{gt({ context: "button that shows or hides the chat sidebar" })`Chat`}</span>
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label={gt`Settings`}
+            data-galaxy-shell-toggle="settings"
+            onClick={openSettings}
+          >
+            <SettingsIcon />
+          </Button>
+        </header>
         <div className="relative min-h-0 min-w-0 flex-1">
           {environment !== null && withBoard.length > 1 ? (
-            <div className="absolute top-2 right-2 z-10 rounded-md bg-background/85 shadow-sm backdrop-blur-sm">
+            <div className="absolute top-2 right-2 z-10 hidden rounded-md bg-background/85 shadow-sm backdrop-blur-sm sm:block">
               <Select
                 value={environment.environmentId}
                 onValueChange={(value) => {

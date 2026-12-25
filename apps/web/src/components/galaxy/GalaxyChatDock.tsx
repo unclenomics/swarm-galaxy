@@ -135,9 +135,13 @@ export function GalaxyChatDock({
       aria-label={gt({ context: "sidebar with a chat thread" })`Chat`}
       data-galaxy-chat-dock=""
       className={cn(
-        "flex min-h-0 w-[26rem] max-w-full shrink-0 flex-col overflow-hidden border-l border-border bg-background",
-        overlay && "absolute inset-y-0 right-0 z-10 shadow-xl",
+        "flex min-h-0 w-[26rem] max-w-full shrink-0 flex-col overflow-hidden border-l border-border bg-background max-sm:border-l-0",
+        overlay && "absolute inset-y-0 right-0 z-10 shadow-xl max-sm:top-0",
       )}
+      style={{
+        paddingTop: "env(safe-area-inset-top)",
+        paddingBottom: "env(safe-area-inset-bottom)",
+      }}
     >
       {/* Compact single-row header */}
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 px-2">
