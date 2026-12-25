@@ -1,6 +1,11 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies repo branding files and defaults directly.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
 import { describe, expect, it } from "vite-plus/test";
 
-import { renameCatalog, renameSource, renameTranslation } from "./galaxy-brand.ts";
+import { PRODUCT_NAME, renameCatalog, renameSource, renameTranslation } from "./galaxy-brand.ts";
 
 describe("renameSource", () => {
   it("renames the app where the strings name it", () => {
@@ -68,5 +73,53 @@ describe("renameCatalog", () => {
     expect(renamed).toEqual({
       signIn: "Melde dich unten an, um Swarm Galaxy optimal zu nutzen",
     });
+  });
+});
+
+describe("fork branding, license notices, and 1200x800 defaults (GE-063)", () => {
+  const repoRoot = NodePath.resolve(
+    NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+    "../..",
+  );
+  const readRepoFile = (relativePath: string) =>
+    NodeFS.readFileSync(NodePath.join(repoRoot, relativePath), "utf8");
+
+  it("keeps MIT LICENSE and upstream copyright notices intact", () => {
+    const license = readRepoFile("LICENSE");
+    expect(license).toContain("MIT License");
+    expect(license).toContain("Copyright (c) 2026 T3 Tools Inc.");
+    expect(NodeFS.existsSync(NodePath.join(repoRoot, "TRADEMARK.md"))).toBe(true);
+  });
+
+  it("ships Swarm Galaxy product branding across web manifest, Linux metainfo, and Windows NSIS", () => {
+    const manifest = JSON.parse(readRepoFile("apps/web/public/manifest.webmanifest")) as {
+      name: string;
+      short_name: string;
+    };
+    expect(manifest.name).toBe(PRODUCT_NAME);
+    expect(manifest.short_name).toBe(PRODUCT_NAME);
+
+    const metainfo = readRepoFile(
+      "apps/desktop/resources/linux/io.github.unclenomics.swarmgalaxy.metainfo.xml",
+    );
+    expect(metainfo).toContain(`<name>${PRODUCT_NAME}</name>`);
+    expect(metainfo).toContain("<binary>swarm-galaxy</binary>");
+
+    const installerNsh = readRepoFile("apps/desktop/resources/installer.nsh");
+    expect(installerNsh).toContain("'Swarm Galaxy'");
+    expect(installerNsh).not.toContain("T3 Code (");
+  });
+
+  it("defaults desktop window bounds to 1200x800 with small-screen panels folded", () => {
+    const desktopSettings = readRepoFile("apps/desktop/src/settings/DesktopAppSettings.ts");
+    expect(desktopSettings).toMatch(
+      /DEFAULT_MAIN_WINDOW_SIZE\s*=\s*\{\s*width:\s*1200,\s*height:\s*800,?\s*\}/,
+    );
+
+    const smallScreenPanels = readRepoFile("apps/web/src/lib/smallScreenPanels.ts");
+    expect(smallScreenPanels).toContain("SMALL_SCREEN_MAX_WIDTH_PX = 1280");
+    expect(smallScreenPanels).toMatch(
+      /DEFAULT_SMALL_SCREEN_PANEL_STATE[\s\S]*sidebar:\s*false[\s\S]*rightPanel:\s*false[\s\S]*threadDetails:\s*false[\s\S]*terminal:\s*false/,
+    );
   });
 });
