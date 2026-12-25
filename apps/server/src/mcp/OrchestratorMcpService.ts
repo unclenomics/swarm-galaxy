@@ -3339,6 +3339,7 @@ const make = Effect.gen(function* () {
                 ...(model.name.toLowerCase() === model.slug.toLowerCase()
                   ? {}
                   : { label: model.name }),
+                ...(model.subProvider ? { subProvider: model.subProvider } : {}),
                 ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
               };

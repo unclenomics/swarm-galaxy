@@ -375,12 +375,16 @@ function markOpenCodeLegacy(
 
 function flattenOpenCodeModels(
   input: Pick<OpenCodeRuntime.OpenCodeInventory, "providerList" | "agents">,
+  allowedProviders?: ReadonlyArray<string>,
 ): ReadonlyArray<ServerProviderModel> {
   const connected = new Set(input.providerList.connected);
   const entries: Array<{ model: ServerProviderModel; release: OpenCodeRelease }> = [];
 
   for (const provider of input.providerList.all) {
-    if (!connected.has(provider.id)) {
+    if (
+      !connected.has(provider.id) ||
+      !OpenCodeRuntime.isOpenCodeProviderAllowed(allowedProviders, provider.id)
+    ) {
       continue;
     }
 
@@ -421,10 +425,11 @@ function flattenOpenCodeModels(
 
 /** Undefined when OpenCode lists no models, so callers can keep the catalog they have. */
 export function openCodeProviderModels(
-  settings: Pick<OpenCodeSettings, "customModels">,
+  settings: Pick<OpenCodeSettings, "customModels"> &
+    Partial<Pick<OpenCodeSettings, "allowedProviders">>,
   catalog: Pick<OpenCodeRuntime.OpenCodeInventory, "providerList" | "agents">,
 ): ReadonlyArray<ServerProviderModel> | undefined {
-  const models = flattenOpenCodeModels(catalog);
+  const models = flattenOpenCodeModels(catalog, settings.allowedProviders);
   return models.length === 0
     ? undefined
     : providerModelsFromSettings(
@@ -799,18 +804,22 @@ const openCode2ReadyMessage = (version: string, count: number) =>
 /** A catalog read after the check reports the same health the check would have. */
 export const withOpenCode2Catalog = (
   snapshot: ServerProvider,
-  settings: Pick<OpenCodeSettings, "customModels">,
+  settings: Pick<OpenCodeSettings, "customModels"> &
+    Partial<Pick<OpenCodeSettings, "allowedProviders">>,
   catalog: ReadonlyArray<OpenCode2Model>,
-): ServerProvider =>
-  snapshot.version === null || snapshot.status === "error" || snapshot.status === "disabled"
-    ? snapshot
-    : {
-        ...snapshot,
-        status: "ready",
-        auth: { ...snapshot.auth, status: "authenticated" },
-        message: openCode2ReadyMessage(snapshot.version, catalog.length),
-        models: openCode2ProviderModels(settings, catalog),
-      };
+): ServerProvider => {
+  if (snapshot.version === null || snapshot.status === "error" || snapshot.status === "disabled") {
+    return snapshot;
+  }
+  const models = openCode2ProviderModels(settings, catalog);
+  return {
+    ...snapshot,
+    status: "ready",
+    auth: { ...snapshot.auth, status: "authenticated" },
+    message: openCode2ReadyMessage(snapshot.version, models.length),
+    models,
+  };
+};
 
 export interface OpenCode2Workspace {
   readonly skills: ReadonlyArray<{
@@ -923,15 +932,19 @@ function openCode2ModelCapabilities(model: OpenCode2Model): ModelCapabilities {
 }
 
 export function openCode2ProviderModels(
-  settings: Pick<OpenCodeSettings, "customModels">,
+  settings: Pick<OpenCodeSettings, "customModels"> &
+    Partial<Pick<OpenCodeSettings, "allowedProviders">>,
   catalog: ReadonlyArray<OpenCode2Model>,
 ): ReadonlyArray<ServerProviderModel> {
+  const filtered = catalog.filter((model) =>
+    OpenCodeRuntime.isOpenCodeProviderAllowed(settings.allowedProviders, model.providerID),
+  );
   // OpenCode lists newest first and falls back to its first text model, so without its answer
   // the listed order beats the name sort below, which would put any "B..." model first.
-  const defaultModel = catalog.find((model) => model.isDefault) ?? catalog[0];
+  const defaultModel = filtered.find((model) => model.isDefault) ?? filtered[0];
   return providerModelsFromSettings(
     markOpenCodeLegacy(
-      catalog.map((model) => {
+      filtered.map((model) => {
         const subProvider = subProviderLabelFor(model);
         return {
           model: {
@@ -992,16 +1005,22 @@ const checkOpenCode2 = Effect.fn("checkOpenCode2")(function* (
       version,
     });
   }
+  const models = openCode2ProviderModels(settings, result.value);
   return buildServerProvider({
     presentation: OPENCODE_2_PRESENTATION,
     enabled: true,
     checkedAt,
-    models: openCode2ProviderModels(settings, result.value),
+    models,
     slashCommands: [COMPACT_SLASH_COMMAND],
     probe:
-      result.value.length > 0
-        ? probe("ready", openCode2ReadyMessage(version, result.value.length))
-        : probe("warning", "OpenCode 2 is running, but it did not list any models yet."),
+      models.length > 0
+        ? probe("ready", openCode2ReadyMessage(version, models.length))
+        : probe(
+            "warning",
+            result.value.length > 0 && settings.allowedProviders.length > 0
+              ? `OpenCode 2 listed no models for allowed providers: ${settings.allowedProviders.join(", ")}.`
+              : "OpenCode 2 is running, but it did not list any models yet.",
+          ),
   });
 });
 
