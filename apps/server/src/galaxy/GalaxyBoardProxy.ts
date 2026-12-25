@@ -45,6 +45,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   "content-encoding",
   "content-security-policy",
   "keep-alive",
+  "permissions-policy",
   "set-cookie",
   "transfer-encoding",
   "x-frame-options",
@@ -52,11 +53,14 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 
 // The address carries the token, so it must never travel as a referrer.
 const PRIVATE_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+// Allow microphone and autoplay only for the proxied board origin (never wildcard).
+const BOARD_PERMISSIONS_POLICY = "microphone=(self), autoplay=(self)";
 const FRAME_SECURITY_HEADERS = {
   ...PRIVATE_HEADERS,
   "x-content-type-options": "nosniff",
   // Only this app's own windows may frame the board.
   "content-security-policy": "frame-ancestors 'self' t3code: t3code-dev:",
+  "permissions-policy": BOARD_PERMISSIONS_POLICY,
 };
 
 const escapeHtml = (value: string): string =>
@@ -113,6 +117,27 @@ try {
 const acceptsHtmlDocument = (request: HttpServerRequest.HttpServerRequest): boolean =>
   request.method === "GET" && (request.headers.accept ?? "").toLowerCase().includes("text/html");
 
+/** Keeps upstream board redirects inside the signed proxy prefix so they cannot escape to `/` or `/settings`. */
+export const rewriteBoardLocation = (
+  location: string,
+  boardOrigin: string,
+  base: string,
+): string => {
+  if (location === base || location.startsWith(`${base}/`)) {
+    return location;
+  }
+  if (location.startsWith("/") && !location.startsWith("//")) {
+    return `${base}${location}`;
+  }
+  if (URL.canParse(location)) {
+    const parsed = new URL(location);
+    if (parsed.origin === boardOrigin) {
+      return `${base}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  }
+  return location;
+};
+
 const BoardToken = Schema.fromJsonString(Schema.Struct({ sid: AuthSessionId, exp: Schema.Number }));
 const encodeBoardToken = Schema.encodeSync(BoardToken);
 const decodeBoardToken = Schema.decodeUnknownOption(BoardToken);
@@ -146,10 +171,12 @@ const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
     );
   }
 
-  const [payload = "", signature = ""] = token.split(".");
-  const claims = (yield* signer.verify(payload, signature))
-    ? decodeBoardToken(base64UrlDecodeUtf8(payload))
-    : Option.none();
+  const tokenParts = token.split(".");
+  const [payload = "", signature = ""] = tokenParts;
+  const claims =
+    tokenParts.length === 2 && (yield* signer.verify(payload, signature))
+      ? decodeBoardToken(base64UrlDecodeUtf8(payload))
+      : Option.none();
   const sessions = yield* SessionStore.SessionStore;
   const active =
     Option.isSome(claims) &&
@@ -165,6 +192,13 @@ const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
   const method = request.method;
   if (method !== "GET" && method !== "HEAD" && method !== "POST") {
     return HttpServerResponse.text("Method Not Allowed", { status: 405 });
+  }
+  const base = `${GALAXY_BOARD_ROUTE_PREFIX}/${token}`;
+  if (rest.length === 0 && (method === "GET" || method === "HEAD")) {
+    return HttpServerResponse.redirect(`${base}/${url.value.search}`, {
+      status: 307,
+      headers: PRIVATE_HEADERS,
+    });
   }
   const headers: Record<string, string> = {};
   for (const name of FORWARDED_REQUEST_HEADERS) {
@@ -207,11 +241,15 @@ const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
   for (const [name, value] of Object.entries(response.headers)) {
     if (value !== undefined && !DROPPED_RESPONSE_HEADERS.has(name)) outgoing[name] = value;
   }
+  if (outgoing.location !== undefined) {
+    outgoing.location = rewriteBoardLocation(outgoing.location, board, base);
+  }
   if (response.headers["content-encoding"] !== undefined) delete outgoing["content-length"];
   outgoing["referrer-policy"] = "no-referrer";
   outgoing["x-content-type-options"] = "nosniff";
   // Only this app's own windows may frame the board.
   outgoing["content-security-policy"] = "frame-ancestors 'self' t3code: t3code-dev:";
+  outgoing["permissions-policy"] = BOARD_PERMISSIONS_POLICY;
 
   const status = response.status;
   if (method === "HEAD" || status === 204 || status === 304) {
@@ -224,10 +262,11 @@ const handleBoardRequest = Effect.fn("GalaxyBoardProxy.handle")(function* (
     delete outgoing.etag;
     delete outgoing["last-modified"];
     outgoing["cache-control"] = "no-store";
-    return HttpServerResponse.text(
-      rewrite(yield* response.text, `${GALAXY_BOARD_ROUTE_PREFIX}/${token}`),
-      { status, headers: outgoing, contentType },
-    );
+    return HttpServerResponse.text(rewrite(yield* response.text, base), {
+      status,
+      headers: outgoing,
+      contentType,
+    });
   }
   return HttpServerResponse.stream(response.stream, {
     status,

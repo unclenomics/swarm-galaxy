@@ -1,10 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, PanelLeftIcon, RotateCwIcon, SettingsIcon } from "lucide-react";
+import { RotateCwIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { isElectron } from "~/env";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
@@ -20,11 +19,8 @@ import {
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarInset, useOptionalSidebar } from "../ui/sidebar";
+import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
-import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { GalaxyChatDock } from "./GalaxyChatDock";
 import {
   applyGalaxyShellOpenMessage,
@@ -33,10 +29,16 @@ import {
   parseGalaxyShellOpenMessage,
   type GalaxyShellOpenMessage,
 } from "./galaxyShell";
+import { createAutoReadTracker, getTtsEnabled, speakText, type AutoReadTracker } from "./galaxyTts";
 import { useGalaxyViewState } from "./galaxyViewState";
 
 /** The board keeps its whole width below this; the chat opens over the side of it on request. */
 const COLLAPSE_CHAT_BELOW_PX = 1440;
+/**
+ * Wait briefly for `GalaxyChatView`'s projected `latestAssistantText` to stabilize while tokens
+ * stream in so auto-read does not stutter on every chunk.
+ */
+const AUTO_READ_DEBOUNCE_MS = 500;
 
 function BoardUnavailableState({
   origin,
@@ -134,7 +136,7 @@ function BoardFrame({
         title={GALAXY_VIEW_NAME}
         data-galaxy-board-frame=""
         className="size-full border-0"
-        allow="clipboard-write; fullscreen"
+        allow="clipboard-write; fullscreen; microphone; autoplay"
         onLoad={() => {
           try {
             const docEl = iframeRef.current?.contentDocument?.documentElement;
@@ -169,7 +171,6 @@ function BoardFrame({
 export function GalaxyPage() {
   const gt = useGT();
   const navigate = useNavigate();
-  const sidebar = useOptionalSidebar();
   const [view, updateView] = useGalaxyViewState();
   const { environments } = useEnvironments();
   const connectedIds = useConnectedEnvironmentIds();
@@ -190,7 +191,6 @@ export function GalaxyPage() {
   const stillLoading = connected.some((entry) => entry.serverConfig === null);
   const narrow = useMediaQuery({ max: COLLAPSE_CHAT_BELOW_PX });
   const chatOpen = view.chatOpen ?? !narrow;
-  const sidebarOpen = sidebar ? (sidebar.isMobile ? sidebar.openMobile : sidebar.open) : false;
   const [reloads, setReloads] = useState(0);
   const reload = () => {
     if (environment === null) return;
@@ -204,127 +204,143 @@ export function GalaxyPage() {
     applyGalaxyShellOpenMessage(message, {
       chatOpen,
       setChatOpen: (open) => updateView({ chatOpen: open }),
-      sidebar,
       openSettings,
     });
+  };
+
+  const autoReadTrackerRef = useRef<AutoReadTracker | null>(null);
+  const autoReadTimerRef = useRef<number | null>(null);
+
+  const getAutoReadTracker = () => {
+    autoReadTrackerRef.current ??= createAutoReadTracker();
+    return autoReadTrackerRef.current;
+  };
+
+  const clearAutoReadTimer = () => {
+    if (autoReadTimerRef.current !== null) {
+      window.clearTimeout(autoReadTimerRef.current);
+      autoReadTimerRef.current = null;
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending auto-read debounce timer and resets tracker when chat dock closes or unmounts
+  useEffect(() => {
+    if (!chatOpen) {
+      if (autoReadTimerRef.current !== null) {
+        window.clearTimeout(autoReadTimerRef.current);
+        autoReadTimerRef.current = null;
+      }
+      autoReadTrackerRef.current?.reset();
+    }
+    return () => {
+      if (autoReadTimerRef.current !== null) {
+        window.clearTimeout(autoReadTimerRef.current);
+        autoReadTimerRef.current = null;
+      }
+    };
+  }, [chatOpen]);
+
+  const handleLatestAssistantText = (text: string | null, threadKey?: string | null) => {
+    const tracker = getAutoReadTracker();
+    clearAutoReadTimer();
+    const resolvedThreadKey = threadKey !== undefined ? threadKey : view.chatThreadKey;
+
+    // Prime immediately when an existing reply is already present on mount so a quick
+    // follow-up reply is not accidentally swallowed as the initial observation.
+    if (!tracker.isInitialized() && text !== null && text.trim().length > 0) {
+      tracker.observe(text, { threadKey: resolvedThreadKey, enabled: false });
+      return;
+    }
+
+    autoReadTimerRef.current = window.setTimeout(() => {
+      autoReadTimerRef.current = null;
+      const nextToSpeak = tracker.observe(text, {
+        threadKey: resolvedThreadKey,
+        enabled: getTtsEnabled(),
+      });
+      if (nextToSpeak) {
+        void speakText(nextToSpeak);
+      }
+    }, AUTO_READ_DEBOUNCE_MS);
   };
 
   return (
     <SidebarInset
       {...workspaceAreaProps("galaxy", 1)}
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      className="h-dvh min-h-0 w-full overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        <WorkspacePageHeader electron={isElectron} className="border-b">
-          <WorkspaceBreadcrumb ariaLabel={gt`Galaxy breadcrumb`} className="flex-1">
-            <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">{GALAXY_VIEW_NAME}</h1>
-            </WorkspaceBreadcrumbItem>
-          </WorkspaceBreadcrumb>
+      <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
+        <div className="relative min-h-0 min-w-0 flex-1">
           {environment !== null && withBoard.length > 1 ? (
-            <Select
-              value={environment.environmentId}
-              onValueChange={(value) => {
-                if (value !== null) updateView({ environmentId: value });
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-auto max-w-72"
-                aria-label={gt({ context: "a T3 Code server to pick" })`Environment`}
+            <div className="absolute top-2 right-2 z-10 rounded-md bg-background/85 shadow-sm backdrop-blur-sm">
+              <Select
+                value={environment.environmentId}
+                onValueChange={(value) => {
+                  if (value !== null) updateView({ environmentId: value });
+                }}
               >
-                <SelectValue>{environment.label}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {withBoard.map((entry) => (
-                  <SelectItem key={entry.environmentId} value={entry.environmentId}>
-                    {entry.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+                <SelectTrigger
+                  size="sm"
+                  className="w-auto max-w-72"
+                  aria-label={gt({ context: "a T3 Code server to pick" })`Environment`}
+                >
+                  <SelectValue>{environment.label}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {withBoard.map((entry) => (
+                    <SelectItem key={entry.environmentId} value={entry.environmentId}>
+                      {entry.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
           ) : null}
-          <SharedTooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost-muted"
-                aria-label={gt`Reload board`}
-                disabled={environment === null}
-                onClick={reload}
-              >
-                <RotateCwIcon />
-              </Button>
-            }
-            label={gt`Reload board`}
-            side="bottom"
-          />
-          {sidebar ? (
-            <Button
-              size="sm"
-              variant={sidebarOpen ? "secondary" : "outline"}
-              aria-pressed={sidebarOpen}
-              data-galaxy-shell-toggle="threads"
-              onClick={sidebar.toggleSidebar}
-            >
-              <PanelLeftIcon />
-              <span className="max-sm:sr-only">{gt`Threads`}</span>
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant={chatOpen ? "secondary" : "outline"}
-            aria-pressed={chatOpen}
-            data-galaxy-shell-toggle="chat"
-            onClick={() => updateView({ chatOpen: !chatOpen })}
-          >
-            <MessagesSquareIcon />
-            <span className="max-sm:sr-only">
-              {gt({ context: "button that shows or hides the chat sidebar" })`Chat`}
-            </span>
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            data-galaxy-shell-toggle="settings"
-            onClick={openSettings}
-          >
-            <SettingsIcon />
-            <span className="max-sm:sr-only">{gt`Settings`}</span>
-          </Button>
-        </WorkspacePageHeader>
-        <div className="relative flex min-h-0 flex-1">
-          <div className="min-h-0 min-w-0 flex-1">
-            {environment === null ? (
-              stillLoading ? (
-                <div className="flex size-full items-center justify-center">
-                  <Spinner />
-                </div>
-              ) : (
-                <Empty className="size-full">
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      {connected.length === 0
-                        ? gt`No environment connected`
-                        : gt`No connected environment has a Galaxy board`}
-                    </EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
-              )
+          {environment === null ? (
+            stillLoading ? (
+              <div className="flex size-full items-center justify-center">
+                <Spinner />
+              </div>
             ) : (
-              <BoardFrame
-                key={`${environment.environmentId}:${reloads}`}
-                environmentId={environment.environmentId}
-                onRetry={reload}
-                onOpenSettings={openSettings}
-                onShellOpen={handleShellOpen}
-              />
-            )}
-          </div>
-          {chatOpen ? (
-            <GalaxyChatDock overlay={narrow} onClose={() => updateView({ chatOpen: false })} />
-          ) : null}
+              <Empty className="size-full">
+                <EmptyHeader>
+                  <EmptyTitle>
+                    {connected.length === 0
+                      ? gt`No environment connected`
+                      : gt`No connected environment has a Galaxy board`}
+                  </EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button size="sm" variant="default" onClick={() => window.location.reload()}>
+                      <RotateCwIcon />
+                      {gt`Retry`}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={openSettings}>
+                      <SettingsIcon />
+                      {gt`Settings`}
+                    </Button>
+                  </div>
+                </EmptyContent>
+              </Empty>
+            )
+          ) : (
+            <BoardFrame
+              key={`${environment.environmentId}:${reloads}`}
+              environmentId={environment.environmentId}
+              onRetry={reload}
+              onOpenSettings={openSettings}
+              onShellOpen={handleShellOpen}
+            />
+          )}
         </div>
+        {chatOpen ? (
+          <GalaxyChatDock
+            overlay={narrow}
+            onClose={() => updateView({ chatOpen: false })}
+            onLatestAssistantText={handleLatestAssistantText}
+          />
+        ) : null}
       </div>
     </SidebarInset>
   );

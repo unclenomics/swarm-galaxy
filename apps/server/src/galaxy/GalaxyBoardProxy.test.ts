@@ -42,6 +42,7 @@ const PAGE = `<html><head></head><body><script>fetch("/api/models")</script></bo
 const makeFixture = Effect.fn("makeFixture")(function* (options?: {
   readonly env?: Readonly<Record<string, string>>;
   readonly boardDown?: boolean;
+  readonly respond?: (request: HttpClientRequest.HttpClientRequest) => Response;
 }) {
   const clock = yield* Clock.Clock;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -58,14 +59,12 @@ const makeFixture = Effect.fn("makeFixture")(function* (options?: {
         }),
       );
     }
-    return Effect.succeed(
-      HttpClientResponse.fromWeb(
-        request,
-        new Response(PAGE, {
-          headers: { "content-type": "text/html; charset=utf-8", "set-cookie": "board=1" },
-        }),
-      ),
-    );
+    const response =
+      options?.respond?.(request) ??
+      new Response(PAGE, {
+        headers: { "content-type": "text/html; charset=utf-8", "set-cookie": "board=1" },
+      });
+    return Effect.succeed(HttpClientResponse.fromWeb(request, response));
   });
 
   const { handler } = yield* Effect.acquireRelease(
@@ -153,6 +152,7 @@ it.layer(layerAuth)("galaxy board proxy", (it) => {
       const base = (response.headers.get("location") ?? "").split("/?")[0] ?? "";
 
       expect((yield* send(`${base}x/`)).status).toBe(403);
+      expect((yield* send(`${base}.extra/`)).status).toBe(403);
       yield* sessions.revoke(session.sessionId);
       expect((yield* send(`${base}/`)).status).toBe(403);
       expect(requests).toEqual([]);
@@ -192,10 +192,44 @@ it.layer(layerAuth)("galaxy board proxy", (it) => {
         });
         expect(htmlResponse.status).toBe(502);
         expect(htmlResponse.headers.get("content-type")).toContain("text/html");
+        expect(htmlResponse.headers.get("permissions-policy")).toBe(
+          "microphone=(self), autoplay=(self)",
+        );
         const html = yield* Effect.promise(() => htmlResponse.text());
         expect(html).toContain('data-galaxy-board-status="unreachable"');
         expect(html).toContain('"type":"sg-board-status"');
         expect(html).toContain("http://127.0.0.1:8766");
+      }),
+  );
+
+  it.effect(
+    "sets self-only Permissions-Policy for microphone and autoplay and overrides restrictive upstream policy",
+    () =>
+      Effect.gen(function* () {
+        const { send, open } = yield* makeFixture({
+          respond: () =>
+            new Response(PAGE, {
+              headers: {
+                "content-type": "text/html; charset=utf-8",
+                "permissions-policy": "microphone=(), autoplay=(), geolocation=*",
+                "content-security-policy": "default-src 'none'",
+              },
+            }),
+        });
+        const { response } = yield* open([AuthOrchestrationOperateScope]);
+        const base = (response.headers.get("location") ?? "").split("/?")[0] ?? "";
+
+        const page = yield* send(`${base}/?embed=t3`);
+        expect(page.status).toBe(200);
+        const permissionsPolicy = page.headers.get("permissions-policy");
+        expect(permissionsPolicy).toBe("microphone=(self), autoplay=(self)");
+        expect(permissionsPolicy).not.toContain("*");
+        expect(page.headers.get("content-security-policy")).toBe(
+          "frame-ancestors 'self' t3code: t3code-dev:",
+        );
+        expect(page.headers.get("cross-origin-embedder-policy")).toBeNull();
+        expect(page.headers.get("cross-origin-opener-policy")).toBeNull();
+        expect(page.headers.get("cross-origin-resource-policy")).toBeNull();
       }),
   );
 
@@ -212,7 +246,61 @@ it.layer(layerAuth)("galaxy board proxy", (it) => {
         expect(resolveBoardOrigin("https://desktop.local:8766")).toBe("https://desktop.local:8766");
         expect(resolveBoardOrigin("https://example.com:8766")).toBeUndefined();
         expect(resolveBoardOrigin("http://8.8.8.8:8766")).toBeUndefined();
+        expect(resolveBoardOrigin("http://0.0.0.0:8766")).toBeUndefined();
+        expect(resolveBoardOrigin("http://[::]:8766")).toBeUndefined();
         expect(resolveBoardOrigin("ftp://127.0.0.1:8766")).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "leaves root, settings overlay, RPC, and WebSocket routes untouched while keeping board redirects inside the proxy",
+    () =>
+      Effect.gen(function* () {
+        const { send, open, requests } = yield* makeFixture({
+          respond: (request) => {
+            if (request.url.endsWith("/redirect-root")) {
+              return new Response(null, { status: 302, headers: { location: "/" } });
+            }
+            if (request.url.endsWith("/redirect-origin")) {
+              return new Response(null, {
+                status: 302,
+                headers: { location: "http://127.0.0.1:8766/review?tab=queue" },
+              });
+            }
+            return new Response(PAGE, {
+              headers: { "content-type": "text/html; charset=utf-8" },
+            });
+          },
+        });
+
+        for (const path of ["/", "/settings", "/settings/appearance", "/ws", "/api/auth/session"]) {
+          const res = yield* send(path);
+          expect(res.status).toBe(404);
+          expect(res.headers.get("location")).toBeNull();
+        }
+        expect(requests).toEqual([]);
+
+        const { response } = yield* open([AuthOrchestrationOperateScope]);
+        const base = (response.headers.get("location") ?? "").split("/?")[0] ?? "";
+
+        const bareToken = yield* send(`${base}?embed=t3`);
+        expect(bareToken.status).toBe(307);
+        expect(bareToken.headers.get("location")).toBe(`${base}/?embed=t3`);
+
+        const redirectRoot = yield* send(`${base}/redirect-root`);
+        expect(redirectRoot.status).toBe(302);
+        expect(redirectRoot.headers.get("location")).toBe(`${base}/`);
+
+        const redirectOrigin = yield* send(`${base}/redirect-origin`);
+        expect(redirectOrigin.status).toBe(302);
+        expect(redirectOrigin.headers.get("location")).toBe(`${base}/review?tab=queue`);
+        expect(
+          GalaxyBoardProxy.rewriteBoardLocation(
+            "https://external.example.com/docs",
+            "http://127.0.0.1:8766",
+            base,
+          ),
+        ).toBe("https://external.example.com/docs");
       }),
   );
 });
