@@ -10,7 +10,8 @@ import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
+import { requestWorkspaceContentFocus, workspaceAreaProps } from "~/lib/workspaceFocus";
+import { useIsSmallScreen } from "~/lib/smallScreenPanels";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
@@ -255,10 +256,16 @@ export function WorkspaceTitlebarControls(props: {
     return () => animation.cancel();
   }, [rightPanelOpen, maximized]);
 
+  const gt = useGT();
+  const isSmallScreen = useIsSmallScreen();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+  const titlebarControlsArea = isSmallScreen
+    ? workspaceAreaProps("panel-controls", 4, gt`Workspace panel`)
+    : undefined;
   return (
     <div
       ref={controlsRef}
+      {...titlebarControlsArea}
       className={cn(
         "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
         mobileSidebarSheetMounted && "hidden",

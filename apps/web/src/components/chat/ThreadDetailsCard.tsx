@@ -20,6 +20,12 @@ import {
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import {
+  resolveEffectivePanelOpen,
+  setSmallScreenPanelOpenForWindow,
+  useIsSmallScreen,
+  useSmallScreenPanelState,
+} from "../../lib/smallScreenPanels";
 
 // Environment and workspace stay visible at compact density so they remain reachable by scrolling
 // without pushing previously compact cards into essential density.
@@ -66,16 +72,24 @@ export function ThreadDetailsCard({
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
-  const ownerDocument = useOwnerWindow().document;
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
+  const isSmallScreen = useIsSmallScreen();
+  const [smallScreenPanels] = useSmallScreenPanelState();
   const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
   const canvas = useChatCanvas();
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
   const placement = canvas?.detailsCardPlacement ?? null;
   const mode = placement ? "inline" : "popover";
   const topInset = canvas?.detailsCardTopInset ?? 0;
-  const inlineOpen = useRightPanelStore((state) =>
+  const storeInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
+  const inlineOpen = resolveEffectivePanelOpen({
+    isSmallScreen,
+    smallScreenOpen: smallScreenPanels.threadDetails,
+    storeOpen: storeInlineOpen,
+  });
   const popoverOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
@@ -194,6 +208,7 @@ export function ThreadDetailsCard({
           return;
         }
         useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", open);
+        if (isSmallScreen) setSmallScreenPanelOpenForWindow(ownerWindow, "threadDetails", open);
       }}
     >
       {placement && inlineOpen ? (

@@ -103,6 +103,10 @@ function useSidebar() {
   return context;
 }
 
+function useOptionalSidebar() {
+  return React.use(SidebarContext);
+}
+
 function useSidebarMobile() {
   const context = React.use(SidebarMobileContext);
   if (!context) {
@@ -170,9 +174,12 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     state = next;
     for (const listener of listeners) listener();
   };
+  const notifyCollapse = () => {
+    for (const listener of collapseListeners) listener();
+  };
   const setOpen = (open: boolean) => {
     if (!open && state.open) {
-      for (const listener of collapseListeners) listener();
+      notifyCollapse();
       moveFocusOutOfCollapsingSidebar();
     }
     if (open !== state.open) {
@@ -192,6 +199,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
       };
     },
     getSnapshot: () => state,
+    notifyCollapse,
     setOpen,
     setOpenMobile,
     toggle: () => (isMobileViewport() ? setOpenMobile(!state.openMobile) : setOpen(!state.open)),
@@ -206,6 +214,8 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
 
 function SidebarProvider({
   defaultOpen = true,
+  open: controlledOpen,
+  onOpenChange,
   storageKey,
   className,
   style,
@@ -213,16 +223,40 @@ function SidebarProvider({
   ...props
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean;
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
   storageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const m = useStableCallback(useMessages());
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
-  const { open, openMobile } = React.useSyncExternalStore(
+  const { open: uncontrolledOpen, openMobile } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
     store.getSnapshot,
   );
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = useStableCallback((nextOpen: boolean) => {
+    if (controlledOpen !== undefined) {
+      if (!nextOpen && controlledOpen) {
+        store.notifyCollapse();
+        moveFocusOutOfCollapsingSidebar();
+      }
+      if (nextOpen !== controlledOpen && !isMobileViewport()) {
+        announceSidebarVisibility(nextOpen, m);
+      }
+      onOpenChange?.(nextOpen);
+      return;
+    }
+    store.setOpen(nextOpen);
+  });
+  const toggleSidebar = useStableCallback(() => {
+    if (isMobileViewport()) {
+      store.setOpenMobile(!openMobile);
+      return;
+    }
+    setOpen(!open);
+  });
   const [mobileSheetMounted, setMobileSheetMounted] = React.useState(false);
   if (openMobile && !mobileSheetMounted) {
     setMobileSheetMounted(true);
@@ -240,10 +274,10 @@ function SidebarProvider({
     openMobile,
     mobileSheetMounted,
     setMobileSheetMounted,
-    setOpen: store.setOpen,
+    setOpen,
     setOpenMobile: store.setOpenMobile,
     state,
-    toggleSidebar: store.toggle,
+    toggleSidebar,
     onCollapse: store.onCollapse,
   };
   const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };
@@ -1037,6 +1071,7 @@ export {
   SidebarRail,
   SidebarTrigger,
   useMobileSidebarSheetMounted,
+  useOptionalSidebar,
   useSidebar,
   useSidebarMobile,
   useSidebarVisibility,

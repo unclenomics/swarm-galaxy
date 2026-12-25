@@ -106,6 +106,7 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
       threadRef={mountedThreadRef}
       threadId={mountedThreadRef.threadId}
       active={mountedThreadKey === activeThreadKey}
+      openOverride={mountedThreadKey === activeThreadKey ? props.activeTerminalOpen : undefined}
       composerHeight={mountedThreadKey === activeThreadKey ? props.composerHeight : 0}
       launchContext={mountedThreadKey === activeThreadKey ? props.launchContext : null}
       onTerminalOpenChange={props.onTerminalOpenChange}

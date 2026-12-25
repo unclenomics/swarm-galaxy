@@ -11,6 +11,7 @@ import {
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+import { useIsSmallScreen, useSmallScreenPanelState } from "../lib/smallScreenPanels";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import {
@@ -318,7 +319,13 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  isSmallScreen,
+}: {
+  readonly showSidebar: boolean;
+  readonly isSmallScreen: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -331,6 +338,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
+  const collapsedSmallScreenToggleArea =
+    isSmallScreen && showSidebar && !isSidebarVisible
+      ? workspaceAreaProps("sidebar-toggle", 0, gt`Toggle main sidebar`)
+      : undefined;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
@@ -390,6 +401,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   return (
     <div
       ref={appShellCommandsRef}
+      {...collapsedSmallScreenToggleArea}
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
@@ -428,6 +440,8 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
+  const isSmallScreen = useIsSmallScreen();
+  const [smallScreenPanels, setSmallScreenPanel] = useSmallScreenPanelState();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -480,6 +494,10 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
+        open={isSmallScreen ? smallScreenPanels.sidebar : undefined}
+        onOpenChange={
+          isSmallScreen ? (nextOpen) => setSmallScreenPanel("sidebar", nextOpen) : undefined
+        }
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
@@ -513,7 +531,7 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar} isSmallScreen={isSmallScreen} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

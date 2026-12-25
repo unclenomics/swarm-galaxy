@@ -33,6 +33,7 @@ import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver"
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { cycleThreadTerminal } from "../../lib/cycleThreadTerminal";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { setSmallScreenPanelOpenForWindow, useIsSmallScreen } from "~/lib/smallScreenPanels";
 import { confirmTerminalClose } from "../../lib/terminalCloseConfirm";
 import { findReusableProjectScriptTerminal } from "../../lib/projectScriptTerminal";
 import { closingTerminalIds } from "../terminal/closingTerminals";
@@ -66,6 +67,7 @@ interface ChatTerminalActionsInput {
   readonly environmentId: EnvironmentId;
   readonly composerRef: ComposerHandleRef;
   readonly terminalUiState: ReturnType<typeof selectThreadTerminalUiState>;
+  readonly effectiveTerminalOpen: boolean;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeThreadId: ThreadId | null;
   readonly activeThreadRef: ScopedThreadRef | null;
@@ -88,10 +90,15 @@ interface ChatTerminalActionsInput {
 export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const m = useMessages();
   const view = useOwnerWindow();
+  const isSmallScreen = useIsSmallScreen();
+  const markSmallScreenTerminal = (open: boolean) => {
+    if (isSmallScreen) setSmallScreenPanelOpenForWindow(view, "terminal", open);
+  };
   const {
     environmentId,
     composerRef,
     terminalUiState,
+    effectiveTerminalOpen,
     activeThread,
     activeThreadId,
     activeThreadRef,
@@ -140,13 +147,14 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const addTerminalContextToDraftStable = useStableCallback(addTerminalContextToDraft);
   const setTerminalOpen = (open: boolean) => {
     if (!activeThreadRef) return;
+    markSmallScreenTerminal(open);
     storeSetTerminalOpen(activeThreadRef, open);
     focusActiveDrawerTerminal(activeThreadRef);
   };
   const setTerminalOpenStable = useStableCallback(setTerminalOpen);
   const toggleTerminalVisibility = () => {
     if (!activeThreadRef) return;
-    const nextOpen = !terminalUiState.terminalOpen;
+    const nextOpen = !effectiveTerminalOpen;
     if (
       nextOpen &&
       !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
@@ -162,10 +170,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       const existingTerminalId =
         runningTerminalIds.find(isReusable) ?? activeServerOrderedTerminalIds.find(isReusable);
       if (existingTerminalId !== undefined) {
+        markSmallScreenTerminal(true);
         storeEnsureTerminal(activeThreadRef, existingTerminalId, { open: true, active: true });
         focusActiveDrawerTerminal(activeThreadRef);
         return;
       }
+      markSmallScreenTerminal(true);
       void terminalActions.launchTerminal({
         place: (terminalId) => storeEnsureTerminal(activeThreadRef, terminalId, { open: true }),
       })?.result;
@@ -250,6 +260,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     if (!activeThreadRef) {
       return;
     }
+    markSmallScreenTerminal(true);
 
     const launched = terminalActions.launchTerminal({
       // The drawer opens with the target already placed: opening it empty would claim
@@ -332,6 +343,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const runShellCommandStable = useStableCallback(runShellCommand);
   const addTerminalSurface = () => {
     if (!activeThreadRef) return;
+    if (isSmallScreen) setSmallScreenPanelOpenForWindow(view, "rightPanel", true);
     const launched = terminalActions.launchTerminal({
       place: (terminalId) =>
         useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
@@ -407,13 +419,13 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   };
   const requestClosePanelTerminalStable = useStableCallback(requestClosePanelTerminal);
   const openTerminalIfClosed = () => {
-    if (!terminalUiState.terminalOpen) setTerminalOpen(true);
+    if (!effectiveTerminalOpen) setTerminalOpen(true);
   };
   // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
   const shortcuts = {
     "terminal.toggle": () => {
       if (
-        !terminalUiState.terminalOpen &&
+        !effectiveTerminalOpen &&
         !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
         !hasTerminalWriteAccess()
       )
