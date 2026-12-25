@@ -40,7 +40,11 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
-import { withUsageAccess, workspaceUsage } from "@t3tools/provider-core/server/usageLimits";
+import {
+  makeUnavailableUsageLimits,
+  withUsageAccess,
+  workspaceUsage,
+} from "@t3tools/provider-core/server/usageLimits";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
 import { loadOpenCode2Catalog, loadOpenCode2DirectoryCatalog } from "./openCode2Catalog.ts";
 import {
@@ -423,7 +427,7 @@ export const OpenCodeDriver: ProviderDriver<
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => import("./v2/adapter.ts"),
       create: ({ make }) =>
-        make(instanceId).pipe(
+        make(instanceId, { allowedProviders: effectiveConfig.allowedProviders }).pipe(
           Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
         ),
     });
@@ -615,15 +619,58 @@ export const OpenCodeDriver: ProviderDriver<
     );
     let unsupportedUsageVersion: string | undefined;
     const checkUsageLimits = Effect.gen(function* () {
+      const allowed = effectiveConfig.allowedProviders;
+      const allowsGo = OpenCodeRuntime.isOpenCodeProviderAllowed(allowed, "opencode-go");
+      const allowsConsole = OpenCodeRuntime.isOpenCodeProviderAllowed(allowed, "opencode");
+      if (!allowsGo && !allowsConsole) {
+        return makeUnavailableUsageLimits({
+          checkedAt: DateTime.formatIso(yield* DateTime.now),
+          reason: "unsupported",
+          message: "OpenCode Console usage does not apply to this instance's allowed providers.",
+        });
+      }
       if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
       const runtime = yield* runtimeProbe.get;
-      if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion)
-        return yield* legacyUsageLimits;
-      const limits = yield* openCode2Server.withConnection((connection) =>
+      if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion) {
+        return allowsGo
+          ? yield* legacyUsageLimits
+          : makeUnavailableUsageLimits({
+              checkedAt: DateTime.formatIso(yield* DateTime.now),
+              reason: "unsupported",
+              message: "OpenCode Go usage does not apply to this instance's allowed providers.",
+            });
+      }
+      const rawLimits = yield* openCode2Server.withConnection((connection) =>
         connection.usageLimits(machineDirectory(connection)),
       );
-      if (limits === undefined) unsupportedUsageVersion = runtime.version;
-      if (limits !== undefined && limits.unavailable?.reason !== "unsupported") return limits;
+      if (rawLimits === undefined) unsupportedUsageVersion = runtime.version;
+      const limits =
+        rawLimits === undefined || allowsGo
+          ? rawLimits
+          : {
+              ...rawLimits,
+              windows: rawLimits.windows.filter((window) => !window.id.startsWith("go_")),
+            };
+      if (limits !== undefined && limits.unavailable?.reason !== "unsupported") {
+        if (!allowsGo && limits.windows.length === 0) {
+          return makeUnavailableUsageLimits({
+            checkedAt: limits.checkedAt,
+            reason: "unsupported",
+            message: "OpenCode Go usage does not apply to this instance's allowed providers.",
+          });
+        }
+        return limits;
+      }
+      if (!allowsGo) {
+        return (
+          limits ??
+          makeUnavailableUsageLimits({
+            checkedAt: DateTime.formatIso(yield* DateTime.now),
+            reason: "unsupported",
+            message: "OpenCode Go usage does not apply to this instance's allowed providers.",
+          })
+        );
+      }
       // Without a Console workspace the server reports nothing, but a local Go key still has usage.
       const legacy = yield* legacyUsageLimits;
       if (limits?.credentialFingerprint && legacy.windows.length)

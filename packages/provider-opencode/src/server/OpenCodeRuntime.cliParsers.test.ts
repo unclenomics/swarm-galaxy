@@ -7,6 +7,33 @@ import * as FileSystem from "effect/FileSystem";
 
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 
+describe("isOpenCodeProviderAllowed", () => {
+  it("allows every upstream provider when unset or empty and enforces exact matches when set", () => {
+    NodeAssert.equal(OpenCodeRuntime.isOpenCodeProviderAllowed(undefined, "opencode-go"), true);
+    NodeAssert.equal(OpenCodeRuntime.isOpenCodeProviderAllowed([], "opencode-go"), true);
+    NodeAssert.equal(
+      OpenCodeRuntime.isOpenCodeProviderAllowed(["alibaba-token-plan"], "alibaba-token-plan"),
+      true,
+    );
+    NodeAssert.equal(
+      OpenCodeRuntime.isOpenCodeProviderAllowed(["alibaba-token-plan"], "opencode-go"),
+      false,
+    );
+    NodeAssert.equal(
+      OpenCodeRuntime.isOpenCodeProviderAllowed(["alibaba-token-plan"], "alibaba-token-plan-extra"),
+      false,
+    );
+    NodeAssert.match(
+      OpenCodeRuntime.disallowedOpenCodeProviderMessage(
+        "opencode_inshallaalibaba",
+        "opencode-go/qwen4-max",
+        ["alibaba-token-plan"],
+      ),
+      /opencode_inshallaalibaba.*opencode-go\/qwen4-max.*alibaba-token-plan/,
+    );
+  });
+});
+
 describe("parseServerUrlFromOutput", () => {
   it.each([
     ["opencode server listening on http://127.0.0.1:4096", null],

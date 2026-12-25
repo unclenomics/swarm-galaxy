@@ -837,7 +837,17 @@ const stepTokenUsage = (step: Tokens, maxTokens: number | undefined, updatedAt: 
   updatedAt: DateTime.formatIso(updatedAt),
 });
 
-export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: ProviderInstanceId) {
+export const make = Effect.fn("OpenCode2Adapter.make")(function* (
+  instanceId: ProviderInstanceId,
+  options?: { readonly allowedProviders?: ReadonlyArray<string> },
+) {
+  const allowedProviders = options?.allowedProviders;
+  const disallowedModelMessage = (model: { readonly providerID: string }, rawSlug: string) =>
+    allowedProviders &&
+    allowedProviders.length > 0 &&
+    !OpenCodeRuntime.isOpenCodeProviderAllowed(allowedProviders, model.providerID)
+      ? OpenCodeRuntime.disallowedOpenCodeProviderMessage(instanceId, rawSlug, allowedProviders)
+      : undefined;
   const server = yield* OpenCode2Server.OpenCode2Server;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
@@ -5674,6 +5684,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               detail: malformedModel(threadInput.modelSelection.model),
             });
           }
+          const disallowed = disallowedModelMessage(model, threadInput.modelSelection.model);
+          if (disallowed !== undefined) {
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+              driver: OPENCODE_PROVIDER,
+              detail: disallowed,
+            });
+          }
           const directory = threadInput.runtimePolicy.cwd ?? host.paths.cwd;
           const policy = threadInput.runtimePolicy;
           const permissions = yield* rulesFor(
@@ -5860,6 +5877,17 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   status: "failed",
                   failure: makeProviderFailure({
                     message: malformedModel(turnInput.modelSelection.model),
+                    class: "validation_error",
+                  }),
+                });
+              }
+              const disallowed = disallowedModelMessage(model, turnInput.modelSelection.model);
+              if (disallowed !== undefined) {
+                yield* begin;
+                return yield* finishTurn(state, {
+                  status: "failed",
+                  failure: makeProviderFailure({
+                    message: disallowed,
                     class: "validation_error",
                   }),
                 });

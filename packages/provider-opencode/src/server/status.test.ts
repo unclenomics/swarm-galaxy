@@ -26,6 +26,8 @@ import {
   makeOpenCode2CatalogWatch,
   makeOpenCode2ModelLoader,
   openCode2ProviderModels,
+  openCodeProviderModels,
+  withOpenCode2Catalog,
   type OpenCode2Model,
 } from "./status.ts";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
@@ -908,4 +910,102 @@ it("marks a default OpenCode 2 model so clients do not take the alphabetically f
 
   NodeAssert.notEqual(resolved?.slug, "opencode-go/beam-contributor");
   NodeAssert.ok(models.some((model) => model.isDefault));
+});
+
+it("filters OpenCode catalogs to allowedProviders and keeps duplicate display names scoped", () => {
+  const catalog: ReadonlyArray<OpenCode2Model> = [
+    {
+      providerID: "opencode-go",
+      id: "qwen4-max",
+      name: "Qwen4 Max",
+      providerName: "OpenCode Go",
+      variants: [],
+      isDefault: true,
+    },
+    {
+      providerID: "alibaba-token-plan",
+      id: "qwen4-max",
+      name: "Qwen4 Max",
+      providerName: "Alibaba Token Plan",
+      variants: [],
+    },
+    {
+      providerID: "alibaba-token-plan",
+      id: "qwen4-35b-a3b",
+      name: "Qwen4 35B-A3B",
+      providerName: "Alibaba Token Plan",
+      variants: [],
+    },
+  ];
+
+  // Unset allowedProviders keeps all upstream providers (existing behavior).
+  const unfiltered = openCode2ProviderModels({ customModels: [] }, catalog);
+  NodeAssert.equal(unfiltered.length, 3);
+
+  // Scoped allowedProviders hides OpenCode Go models and picks default from allowed ones.
+  const alibabaOnly = openCode2ProviderModels(
+    { customModels: [], allowedProviders: ["alibaba-token-plan"] },
+    catalog,
+  );
+  NodeAssert.deepEqual(
+    alibabaOnly.map((model) => model.slug),
+    ["alibaba-token-plan/qwen4-35b-a3b", "alibaba-token-plan/qwen4-max"],
+  );
+  NodeAssert.ok(alibabaOnly.every((model) => model.subProvider === "Alibaba Token Plan"));
+  NodeAssert.ok(alibabaOnly.some((model) => model.isDefault));
+
+  // withOpenCode2Catalog reports the filtered count in the ready message.
+  const snapshot = withOpenCode2Catalog(
+    {
+      instanceId: "opencode_inshallaalibaba" as never,
+      driver: "opencode" as never,
+      displayName: "InshallaAlibaba",
+      enabled: true,
+      installed: true,
+      version: "2.6.7",
+      status: "ready",
+      auth: { status: "authenticated" },
+      setup: { canAuthenticate: false, canInstall: false },
+      checkedAt: "2026-12-25T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+      showInteractionModeToggle: true,
+      investigatesCheckout: false,
+      usageLimits: { checkedAt: "2026-12-25T00:00:00.000Z", windows: [] },
+      continuation: { groupKey: "opencode:instance:opencode_inshallaalibaba" },
+    },
+    { customModels: [], allowedProviders: ["alibaba-token-plan"] },
+    catalog,
+  );
+  NodeAssert.equal(snapshot.models.length, 2);
+  NodeAssert.equal(snapshot.message, "OpenCode 2.6.7 lists 2 models.");
+
+  // v1 inventory flattening respects allowedProviders as well.
+  const v1Models = openCodeProviderModels(
+    { customModels: [], allowedProviders: ["alibaba-token-plan"] },
+    {
+      providerList: {
+        connected: ["opencode-go", "alibaba-token-plan"],
+        default: {},
+        all: [
+          {
+            id: "opencode-go",
+            name: "OpenCode Go",
+            models: { "qwen4-max": { id: "qwen4-max", name: "Qwen4 Max" } },
+          } as never,
+          {
+            id: "alibaba-token-plan",
+            name: "Alibaba Token Plan",
+            models: { "qwen4-max": { id: "qwen4-max", name: "Qwen4 Max" } },
+          } as never,
+        ],
+      },
+      agents: [],
+    },
+  );
+  NodeAssert.deepEqual(
+    v1Models?.map((model) => model.slug),
+    ["alibaba-token-plan/qwen4-max"],
+  );
 });

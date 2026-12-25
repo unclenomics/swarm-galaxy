@@ -406,6 +406,28 @@ export function parseOpenCodeModelSlug(
   };
 }
 
+/**
+ * Empty or unset `allowedProviders` allows every upstream OpenCode provider.
+ * When populated, only matching `providerID` prefixes (e.g. `alibaba-token-plan`) are allowed.
+ */
+export function isOpenCodeProviderAllowed(
+  allowedProviders: ReadonlyArray<string> | undefined,
+  providerID: string,
+): boolean {
+  if (!allowedProviders || allowedProviders.length === 0) {
+    return true;
+  }
+  return allowedProviders.includes(providerID);
+}
+
+export function disallowedOpenCodeProviderMessage(
+  instanceId: string,
+  model: string,
+  allowedProviders: ReadonlyArray<string>,
+): string {
+  return `Provider instance '${instanceId}' does not allow OpenCode model '${model}' (allowed providers: ${allowedProviders.join(", ")}).`;
+}
+
 export function openCodeVariant(selection: ModelSelection): string | undefined {
   const variant = getModelSelectionStringOptionValue(selection, "variant");
   return variant === DEFAULT_VARIANT_CHOICE_ID ? undefined : variant;

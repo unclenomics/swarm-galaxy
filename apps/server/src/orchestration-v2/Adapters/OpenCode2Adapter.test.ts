@@ -4402,4 +4402,32 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         }
       }),
   );
+
+  it.effect(
+    "refuses to create a session for an upstream provider excluded by allowedProviders",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* openHarness(opening, {
+          allowedProviders: ["alibaba-token-plan"],
+        });
+        const result = yield* Effect.exit(
+          harness.ensureThread({
+            threadId,
+            title: TITLE,
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("opencode"),
+              model: "opencode-go/qwen4-max",
+            },
+            runtimePolicy: policy(),
+          }),
+        );
+        if (!Exit.isFailure(result)) {
+          assert.fail("Expected ensureThread to fail for a disallowed upstream provider.");
+        }
+        assert.match(
+          Cause.pretty(result.cause),
+          /does not allow OpenCode model 'opencode-go\/qwen4-max'.*alibaba-token-plan/,
+        );
+      }),
+  );
 });
