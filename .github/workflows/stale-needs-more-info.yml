@@ -1,9 +1,9 @@
 name: Close stale "needs more info" issues
 
+# Manual dispatch only in swarm-galaxy fork (GE-082): PR/push/schedule triggers disabled.
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
+
 
 permissions: {}
 

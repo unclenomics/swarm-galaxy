@@ -1,17 +1,14 @@
 name: Deploy T3 Connect relay
 
+# Manual dispatch only in swarm-galaxy fork (GE-082): PR/push/schedule triggers disabled.
 on:
-  push:
-    branches:
-      - main
-  # Redeploys main after a variable or secret change. Alchemy redeploys the
-  # Worker when a value it reads changes, so force is rarely needed.
   workflow_dispatch:
     inputs:
       force:
         description: Redeploy every resource, including ones with no detected changes.
         type: boolean
         default: false
+
 
 permissions:
   contents: read

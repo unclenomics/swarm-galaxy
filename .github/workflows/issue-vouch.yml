@@ -1,15 +1,9 @@
 name: Issue Vouch
 
+# Manual dispatch only in swarm-galaxy fork (GE-082): PR/push/schedule triggers disabled.
 on:
-  issues:
-    types: [opened, reopened]
-  push:
-    branches:
-      - main
-    paths:
-      - .github/VOUCHED.td
-      - .github/workflows/issue-vouch.yml
   workflow_dispatch:
+
 
 permissions:
   contents: read

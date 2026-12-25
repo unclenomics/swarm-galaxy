@@ -8,10 +8,9 @@ name: Mobile Fingerprint Label
 # A PR can edit the check workflow it runs under, so the recorded result is
 # untrusted data: it is validated, and at worst a PR mislabels itself.
 
+# Manual dispatch only in swarm-galaxy fork (GE-082): PR/push/schedule triggers disabled.
 on:
-  workflow_run:
-    workflows: [Mobile Fingerprint Check]
-    types: [completed]
+  workflow_dispatch:
 
 permissions:
   contents: read
