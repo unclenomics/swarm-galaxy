@@ -48,7 +48,7 @@ export function SmallScreenPanelRail({
     <aside
       {...workspaceAreaProps("panel-rail", 5, gt`Workspace panel`)}
       data-small-screen-panel-rail=""
-      className="flex w-9 shrink-0 flex-col items-center gap-1 border-l border-border/60 bg-background py-2 [-webkit-app-region:no-drag]"
+      className="flex w-9 shrink-0 flex-col items-center gap-1 border-l border-border/60 bg-background pt-14 pb-2 [-webkit-app-region:no-drag]"
     >
       {sidebar ? (
         <SharedTooltipTrigger
