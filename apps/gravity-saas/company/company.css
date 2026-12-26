@@ -1,0 +1,35 @@
+.single { display: block; }
+.single main { margin-inline: auto; }
+.sign-out { margin: 0 0 0 auto; }
+.companies { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.companies section { scroll-margin-top: 1rem; }
+.form, section form { display: grid; gap: .65rem; }
+section form { margin-top: 1rem; }
+label { margin: 0; }
+input:not([type=hidden]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .6rem .75rem;
+  border: 1px solid #5d736a;
+  border-radius: 7px;
+  background: #101917;
+  color: var(--ink);
+  font: inherit;
+}
+form select { margin: 0; }
+form button { justify-self: start; }
+ul { margin: 1rem 0 0; padding-inline-start: 1.2rem; }
+li, .workspace-card, .notice { overflow-wrap: anywhere; }
+.workspace-card, .invites li {
+  display: grid;
+  gap: .25rem;
+  padding: .8rem 0;
+  border-top: 1px solid var(--line);
+}
+.workspace-card span, .invites span { color: var(--muted); }
+.invites { padding: 0; }
+@media (max-width: 700px) {
+  .companies { grid-template-columns: 1fr; }
+  .mast { flex-wrap: wrap; gap: .5rem 1rem; }
+}
