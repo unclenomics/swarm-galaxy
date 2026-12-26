@@ -94,7 +94,13 @@ export interface ViewportBounds {
   readonly height: number;
 }
 
-export type MagnifierSource = "keyboard-f8" | "keyboard-alt" | "gamepad-l3" | "message" | "api";
+export type MagnifierSource =
+  | "keyboard-f7"
+  | "keyboard-f8"
+  | "keyboard-alt"
+  | "gamepad-l3"
+  | "message"
+  | "api";
 
 export interface MagnifierToggleMessage {
   readonly type: "sg-magnifier-toggle";

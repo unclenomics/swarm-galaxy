@@ -1,6 +1,8 @@
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { resolvePostMessageOrigin } from "../../lib/gamepadNav";
+
 import {
   applyDampenedPointerDelta,
   buildWarpMapDataUri,
@@ -251,6 +253,8 @@ export function GalaxyMagnifier() {
     let gamepadRafId = 0;
     let l3DownSinceMs: number | null = null;
     let l3Engaged = false;
+    let deckLensHeld = false;
+    let deckLensFrame: HTMLIFrameElement | null = null;
     let lastPadFrameMs = 0;
 
     function syncMirrorStyles(): void {
@@ -726,7 +730,36 @@ export function GalaxyMagnifier() {
       }
     };
 
+    function setDeckLensHeld(held: boolean): void {
+      if (deckLensHeld === held) return;
+      deckLensHeld = held;
+      if (held) {
+        deckLensFrame = document.querySelector<HTMLIFrameElement>(
+          "iframe[data-galaxy-board-frame]",
+        );
+      }
+      const frame = deckLensFrame;
+      if (!held) deckLensFrame = null;
+      if (frame?.contentWindow) {
+        const origin = resolvePostMessageOrigin(frame.src, window.location.href);
+        if (origin !== "*") {
+          frame.contentWindow.postMessage({ type: "sg-deck-lens-hold", held }, origin);
+          return;
+        }
+      }
+      if (held) {
+        engage({ source: "keyboard-f7", x: lx, y: ly });
+      } else if (currentSource === "keyboard-f7") {
+        release();
+      }
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "F7" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) setDeckLensHeld(true);
+        return;
+      }
       const action = classifyMagnifierKeyDown(e, {
         engaged,
         altDown,
@@ -764,6 +797,11 @@ export function GalaxyMagnifier() {
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "F7" && deckLensHeld) {
+        e.preventDefault();
+        setDeckLensHeld(false);
+        return;
+      }
       const action = classifyMagnifierKeyUp(e, {
         engaged,
         altDown,
@@ -777,6 +815,7 @@ export function GalaxyMagnifier() {
 
     const onBlur = () => {
       cancelAltHold();
+      setDeckLensHeld(false);
       if (l3Engaged) {
         l3Engaged = false;
         l3DownSinceMs = null;
@@ -789,6 +828,7 @@ export function GalaxyMagnifier() {
     const onVisibilityChange = () => {
       if (document.hidden) {
         cancelAltHold();
+        setDeckLensHeld(false);
         l3Engaged = false;
         l3DownSinceMs = null;
         if (engaged) release({ immediate: true });
@@ -1002,6 +1042,7 @@ export function GalaxyMagnifier() {
       document.removeEventListener("visibilitychange", onVisibilityChange);
 
       cancelAltHold();
+      setDeckLensHeld(false);
       stopGamepadLoop();
       syncGamepadPollingRef.current = null;
       if (animRafId) {

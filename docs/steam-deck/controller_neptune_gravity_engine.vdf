@@ -6,7 +6,7 @@
 	"description"		"Mouse-first Steam Deck layout for Gravity Engine / Swarm Galaxy: right trackpad + left stick move the mouse (trackpad click = Left Click; hold L3 to zoom), D-pad Right + R3 = Right Click, right stick always scrolls, L1/R1 = major tabs, L2/R2 = subtabs, and 10 per-tab hotkeys (D-up, D-down, D-left, X, Y, Select, L4-R5) without popping the SteamOS keyboard."
 	"controller_type"		"controller_neptune"
 	"major_revision"		"0"
-	"minor_revision"		"2"
+	"minor_revision"		"3"
 	"group"
 	{
 		"id"		"0"
@@ -119,7 +119,7 @@
 					{
 						"bindings"
 						{
-							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press F7"
 						}
 						"settings"
 						{
