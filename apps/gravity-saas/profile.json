@@ -1,0 +1,7 @@
+{
+  "channel": "devsaas",
+  "host": "127.0.0.1",
+  "port": 18765,
+  "dataNamespace": "gravity-engine-devsaas",
+  "updates": "manual-devsaas"
+}

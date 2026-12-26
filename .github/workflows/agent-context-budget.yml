@@ -27,6 +27,14 @@ jobs:
           sparse-checkout-cone-mode: false
           fetch-depth: 2
 
+      - name: Keep SaaS preview changes on devsaas
+        if: github.base_ref != 'devsaas'
+        run: |
+          git diff --quiet HEAD^1 HEAD -- apps/gravity-saas .github/workflows/gravity-saas-preview.yml || {
+            echo 'Gravity SaaS preview changes must target devsaas.'
+            exit 1
+          }
+
       # The checkout is the PR merged onto main; compare with that merge's main parent. A fresh
       # fetch of main can be newer and lower, which reports the PR as growing what main just cut.
       - name: Compare with main
