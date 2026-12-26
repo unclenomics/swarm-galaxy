@@ -66,8 +66,11 @@ interface ViewportSize {
   readonly height: number;
 }
 
+type ResizeEdge = "e" | "w" | "s" | "se" | "sw";
+
 interface DragSession {
   readonly kind: "move" | "resize";
+  readonly edge?: ResizeEdge;
   readonly pointerId: number;
   readonly startX: number;
   readonly startY: number;
@@ -235,7 +238,7 @@ export function GalaxyChatDock({
   const [latestAssistantText, setLatestAssistantText] = useState<string | null>(null);
   const [geom, setGeom] = useState<GalaxyChatDockGeometry>(() => loadDockGeometry());
   const [snapToLeft, setSnapToLeft] = useState(false);
-  const [isResizing, setIsResizing] = useState(false);
+  const [activeResizeEdge, setActiveResizeEdge] = useState<ResizeEdge | null>(null);
 
   const asideRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
@@ -400,7 +403,7 @@ export function GalaxyChatDock({
     saveDockGeometry(committed);
   };
 
-  const handleGripPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleResizePointerDown = (edge: ResizeEdge, event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const aside = asideRef.current;
     if (!aside) return;
@@ -408,10 +411,11 @@ export function GalaxyChatDock({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    setIsResizing(true);
+    setActiveResizeEdge(edge);
     const rect = aside.getBoundingClientRect();
     dragRef.current = {
       kind: "resize",
+      edge,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
@@ -431,16 +435,42 @@ export function GalaxyChatDock({
   ): GalaxyChatDockGeometry => {
     const dx = clientX - session.startX;
     const dy = clientY - session.startY;
+    const edge: ResizeEdge = session.edge ?? (session.startedFloating ? "se" : "e");
     if (session.startedFloating) {
+      const minW = Math.min(MIN_DOCK_WIDTH_PX, viewport.width);
+      const maxW = Math.max(minW, viewport.width - VIEWPORT_MARGIN_PX);
+      const minH = Math.min(MIN_FLOAT_HEIGHT_PX, viewport.height);
+      const maxH = Math.max(minH, viewport.height - VIEWPORT_MARGIN_PX);
+
+      let nextX = session.originLeft;
+      let nextW = session.originW;
+      let nextH = session.originH;
+
+      if (edge === "e" || edge === "se") {
+        const maxAllowedW = Math.max(minW, Math.min(maxW, viewport.width - session.originLeft));
+        nextW = clamp(Math.round(session.originW + dx), minW, maxAllowedW);
+      } else if (edge === "w" || edge === "sw") {
+        const originRight = session.originLeft + session.originW;
+        const minAllowedLeft = Math.max(0, originRight - maxW);
+        const maxAllowedLeft = Math.max(minAllowedLeft, originRight - minW);
+        nextX = clamp(Math.round(session.originLeft + dx), minAllowedLeft, maxAllowedLeft);
+        nextW = originRight - nextX;
+      }
+
+      if (edge === "s" || edge === "se" || edge === "sw") {
+        const maxAllowedH = Math.max(minH, Math.min(maxH, viewport.height - session.originTop));
+        nextH = clamp(Math.round(session.originH + dy), minH, maxAllowedH);
+      }
+
       return clampFloatingGeometry(
         {
           ...geom,
           open: true,
           float: true,
-          x: session.originLeft,
+          x: nextX,
           y: session.originTop,
-          w: session.originW + dx,
-          h: session.originH + dy,
+          w: nextW,
+          h: nextH,
         },
         viewport,
       );
@@ -453,19 +483,19 @@ export function GalaxyChatDock({
     };
   };
 
-  const handleGripPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleResizePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const session = dragRef.current;
     if (!session || session.kind !== "resize" || session.pointerId !== event.pointerId) return;
     session.moved = true;
     setGeom(computeResizedGeometry(session, event.clientX, event.clientY));
   };
 
-  const handleGripPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleResizePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const session = dragRef.current;
     if (!session || session.kind !== "resize" || session.pointerId !== event.pointerId) return;
     dragRef.current = null;
     releaseCaptureSafely(event.currentTarget, event.pointerId);
-    setIsResizing(false);
+    setActiveResizeEdge(null);
     if (!session.moved) return;
 
     const committed = computeResizedGeometry(session, event.clientX, event.clientY);
@@ -522,24 +552,6 @@ export function GalaxyChatDock({
         height: "100%",
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
-      };
-
-  const gripStyle: CSSProperties = floatingLayout
-    ? {
-        top: "auto",
-        bottom: 0,
-        right: 0,
-        width: "16px",
-        height: "16px",
-        cursor: "nwse-resize",
-      }
-    : {
-        top: 0,
-        bottom: 0,
-        right: 0,
-        width: "6px",
-        height: "auto",
-        cursor: "ew-resize",
       };
 
   const isFloating = floatingLayout !== null;
@@ -727,21 +739,92 @@ export function GalaxyChatDock({
           )}
         </div>
 
-        {/* Resize grip: bottom-right corner when floating, right edge when docked */}
-        <div
-          role="separator"
-          aria-orientation={isFloating ? "horizontal" : "vertical"}
-          aria-label={isFloating ? gt`Resize chat window` : gt`Resize chat panel`}
-          data-galaxy-dock-grip=""
-          data-dragging={isResizing ? "true" : undefined}
-          // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-grip selector is defined in ./galaxyTheme.css
-          className="ge-dock-grip touch-none"
-          style={gripStyle}
-          onPointerDown={handleGripPointerDown}
-          onPointerMove={handleGripPointerMove}
-          onPointerUp={handleGripPointerUp}
-          onPointerCancel={handleGripPointerUp}
-        />
+        {/* Resize handles: multi-edge + diagonal-hatched corner grips when floating, right edge when docked */}
+        {isFloating ? (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={gt`Resize chat window right edge`}
+              data-galaxy-dock-resize="e"
+              data-dragging={activeResizeEdge === "e" ? "true" : undefined}
+              // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock resize handle classes are defined in ./galaxyTheme.css
+              className="ge-dock-resize ge-dock-resize-e touch-none"
+              onPointerDown={(event) => handleResizePointerDown("e", event)}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              onPointerCancel={handleResizePointerUp}
+            />
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={gt`Resize chat window left edge`}
+              data-galaxy-dock-resize="w"
+              data-dragging={activeResizeEdge === "w" ? "true" : undefined}
+              // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock resize handle classes are defined in ./galaxyTheme.css
+              className="ge-dock-resize ge-dock-resize-w touch-none"
+              onPointerDown={(event) => handleResizePointerDown("w", event)}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              onPointerCancel={handleResizePointerUp}
+            />
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={gt`Resize chat window bottom edge`}
+              data-galaxy-dock-resize="s"
+              data-dragging={activeResizeEdge === "s" ? "true" : undefined}
+              // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock resize handle classes are defined in ./galaxyTheme.css
+              className="ge-dock-resize ge-dock-resize-s touch-none"
+              onPointerDown={(event) => handleResizePointerDown("s", event)}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              onPointerCancel={handleResizePointerUp}
+            />
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={gt`Resize chat window from bottom-left corner`}
+              data-galaxy-dock-resize="sw"
+              data-dragging={activeResizeEdge === "sw" ? "true" : undefined}
+              // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock resize handle classes are defined in ./galaxyTheme.css
+              className="ge-dock-resize ge-dock-resize-sw touch-none"
+              onPointerDown={(event) => handleResizePointerDown("sw", event)}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              onPointerCancel={handleResizePointerUp}
+            />
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={gt`Resize chat window`}
+              data-galaxy-dock-grip=""
+              data-galaxy-dock-resize="se"
+              data-dragging={activeResizeEdge === "se" ? "true" : undefined}
+              // oxlint-disable-next-line shadcn/no-unknown-classes -- GE dock corner grip classes are defined in ./galaxyTheme.css
+              className="ge-dock-grip ge-dock-resize-se touch-none"
+              onPointerDown={(event) => handleResizePointerDown("se", event)}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={handleResizePointerUp}
+              onPointerCancel={handleResizePointerUp}
+            />
+          </>
+        ) : (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={gt`Resize chat panel`}
+            data-galaxy-dock-grip=""
+            data-galaxy-dock-resize="e"
+            data-dragging={activeResizeEdge === "e" ? "true" : undefined}
+            // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-grip selector is defined in ./galaxyTheme.css
+            className="ge-dock-grip touch-none"
+            onPointerDown={(event) => handleResizePointerDown("e", event)}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={handleResizePointerUp}
+            onPointerCancel={handleResizePointerUp}
+          />
+        )}
       </aside>
     </>
   );

@@ -23,6 +23,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { GalaxyChatDock } from "./GalaxyChatDock";
+import { GalaxyFpsCounter } from "./GalaxyFpsCounter";
 import {
   applyGalaxyShellOpenMessage,
   isTrustedGalaxyFrameEvent,
@@ -446,6 +447,7 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
             />
           )}
         </div>
+        <GalaxyFpsCounter paused={paused} />
       </div>
     </SidebarInset>
   );
