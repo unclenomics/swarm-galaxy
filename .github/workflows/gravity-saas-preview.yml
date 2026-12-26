@@ -1,0 +1,25 @@
+name: Gravity SaaS preview
+on:
+  pull_request:
+    paths:
+      - 'apps/gravity-saas/**'
+      - '.github/workflows/gravity-saas-preview.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the SaaS integration branch
+        env:
+          BASE: ${{ github.base_ref }}
+        run: test "$BASE" = devsaas
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Check preview isolation and contracts
+        working-directory: apps/gravity-saas
+        run: |
+          python3 -B -m unittest -v
+          node --test test_contracts.mjs
