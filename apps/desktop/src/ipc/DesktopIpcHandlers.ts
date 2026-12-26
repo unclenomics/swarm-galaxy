@@ -53,6 +53,7 @@ import {
   getSystemLocale,
   getPreferredSystemLanguages,
   getPrimaryPasteEnabled,
+  closeMainWindow,
   getWindowFullscreenState,
   openExternal,
   readMedia,
@@ -194,6 +195,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);
   yield* ipc.handle(revealThreadPopout);
+  yield* ipc.handle(closeMainWindow);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

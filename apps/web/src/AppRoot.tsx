@@ -15,6 +15,7 @@ import { useStableCallback } from "./hooks/useStableCallback";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { GalaxyWindowCloseButton } from "./components/galaxy/GalaxyWindowCloseButton";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
@@ -43,11 +44,23 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
 
 // Keep webviews outside the router but inside its atom registry so route changes preserve them.
 export function AppRoot({ router }: { readonly router: AppRouter }) {
+  const closeMainWindow = window.desktopBridge?.closeMainWindow;
   return (
     <I18nProvider>
       <AppAtomRegistryProvider>
         <AppNotifications router={router} />
-        <RouterProvider router={router} />
+        {closeMainWindow ? (
+          <div data-galaxy-main-caption="" className="flex h-full min-h-0 flex-col">
+            <div className="drag-region flex h-(--galaxy-caption-height) shrink-0 items-center justify-end border-b border-border bg-background pr-2">
+              <GalaxyWindowCloseButton onClose={() => void closeMainWindow()} />
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <RouterProvider router={router} />
+            </div>
+          </div>
+        ) : (
+          <RouterProvider router={router} />
+        )}
         <ElectronBrowserHost />
         <QuitHoldOverlay />
       </AppAtomRegistryProvider>

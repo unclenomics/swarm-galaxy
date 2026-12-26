@@ -8,6 +8,7 @@ import { preparePopoutDocument } from "../../threadPopoutStore";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { PortalContainerContext } from "../ui/portal-container";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import { GalaxyWindowCloseButton } from "./GalaxyWindowCloseButton";
 import { buildGalaxyThemeStyle, useGalaxyTheme } from "./galaxyTheme";
 
 type View = "galaxy" | "chat" | "backlog";
@@ -155,7 +156,15 @@ export function useGalaxyWindows(enabled: boolean) {
 
 type SelectView = (view: View) => void;
 
-export function GalaxyWindowBar({ view, select }: { view: View; select: SelectView }) {
+export function GalaxyWindowBar({
+  view,
+  select,
+  onClose,
+}: {
+  view: View;
+  select: SelectView;
+  onClose?: () => void;
+}) {
   const theme = useGalaxyTheme();
   const gt = useGT();
   const labels = { galaxy: "Galaxy", chat: gt`Chat`, backlog: gt`Backlog` };
@@ -179,6 +188,11 @@ export function GalaxyWindowBar({ view, select }: { view: View; select: SelectVi
           {labels[item]}
         </button>
       ))}
+      {onClose ? (
+        <div className="ml-auto">
+          <GalaxyWindowCloseButton onClose={onClose} />
+        </div>
+      ) : null}
     </WorkspacePageHeader>
   );
 }
@@ -199,7 +213,13 @@ export function GalaxyWindow({
       <PortalContainerContext value={pane.popups}>
         <SharedTooltipProvider>
           <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
-            <GalaxyWindowBar view={view} select={select} />
+            <GalaxyWindowBar
+              view={view}
+              select={select}
+              {...(window.desktopBridge?.closeMainWindow
+                ? { onClose: () => pane.window.close() }
+                : {})}
+            />
             <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
           </div>
         </SharedTooltipProvider>

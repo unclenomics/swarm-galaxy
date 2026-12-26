@@ -376,7 +376,7 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
   return (
     <SidebarInset
       {...workspaceAreaProps("galaxy", 1)}
-      className="h-dvh min-h-0 w-full overflow-hidden overscroll-y-none"
+      className="h-(--app-shell-height) min-h-0 w-full overflow-hidden overscroll-y-none"
     >
       {displays.multiple ? <GalaxyWindowBar view="galaxy" select={selectView} /> : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background sm:flex-row">

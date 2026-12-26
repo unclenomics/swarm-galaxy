@@ -137,6 +137,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
+  ...(clientPlatform === "win32" || clientPlatform === "linux"
+    ? { closeMainWindow: () => ipcRenderer.invoke(IpcChannels.CLOSE_MAIN_WINDOW_CHANNEL) }
+    : {}),
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
