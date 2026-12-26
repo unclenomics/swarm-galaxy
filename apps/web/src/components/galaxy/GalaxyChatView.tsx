@@ -22,6 +22,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   createModelSelection,
   getProviderOptionDescriptors,
+  normalizeSelectionOptions,
   selectableProviderOptionChoices,
 } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
@@ -139,6 +140,21 @@ export function buildAvailableModelEntries(
     }
   }
   return entries;
+}
+
+export function resolveGalaxyDraftModelSelection(
+  models: readonly AvailableModelEntry[],
+  savedSelections: readonly (ModelSelection | null)[],
+): ModelSelection | null {
+  for (const selection of savedSelections) {
+    if (!selection) continue;
+    const model = models.find(
+      (entry) => entry.instanceId === selection.instanceId && entry.slug === selection.model,
+    );
+    if (model) return normalizeSelectionOptions(selection, model.driver, model.capabilities);
+  }
+  const firstModel = models[0];
+  return firstModel ? createModelSelection(firstModel.instanceId, firstModel.slug) : null;
 }
 
 function isReasoningDescriptor(descriptor: ProviderOptionDescriptor): boolean {
@@ -435,6 +451,9 @@ export interface GalaxyChatViewProps {
   readonly thread: EnvironmentThreadShell | null;
   readonly environmentId: EnvironmentId | null;
   readonly defaultProjectId: ProjectId | null;
+  readonly preferredModelSelection: ModelSelection | null;
+  readonly lastModelSelection: ModelSelection | null;
+  readonly focusComposer: boolean;
   readonly onThreadCreated?: ((threadKey: string) => void) | undefined;
   readonly onLatestAssistantText?: ((text: string | null) => void) | undefined;
   readonly onSpeakMessage?: ((text: string) => void) | undefined;
@@ -444,6 +463,9 @@ export function GalaxyChatView({
   thread,
   environmentId,
   defaultProjectId,
+  preferredModelSelection,
+  lastModelSelection,
+  focusComposer,
   onThreadCreated,
   onLatestAssistantText,
   onSpeakMessage,
@@ -486,14 +508,18 @@ export function GalaxyChatView({
       ? draftModelSelectionState.selection
       : null;
 
-  const effectiveSelection: ModelSelection | null =
-    draftModelSelection !== null
-      ? draftModelSelection
-      : thread
-        ? thread.modelSelection
-        : availableModels[0]
-          ? createModelSelection(availableModels[0].instanceId, availableModels[0].slug)
-          : null;
+  const effectiveSelection = thread
+    ? (draftModelSelection ?? thread.modelSelection)
+    : resolveGalaxyDraftModelSelection(availableModels, [
+        draftModelSelection,
+        preferredModelSelection,
+        lastModelSelection,
+      ]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Focus only when explicitly starting a new chat.
+  useEffect(() => {
+    if (focusComposer) textareaRef.current?.focus();
+  }, [focusComposer]);
 
   const selectedModelEntry = !effectiveSelection
     ? (availableModels[0] ?? null)

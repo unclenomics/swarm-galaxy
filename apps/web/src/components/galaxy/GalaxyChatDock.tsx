@@ -2,6 +2,8 @@ import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-se
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import {
@@ -200,6 +202,9 @@ function releaseCaptureSafely(target: HTMLElement, pointerId: number): void {
 export interface GalaxyChatDockProps {
   /** Floats over the board, so a small screen's board does not reflow around the chat. */
   readonly overlay: boolean;
+  readonly draftId: number | null;
+  readonly onNewChat: () => void;
+  readonly onLeaveDraft: () => void;
   readonly onClose: () => void;
   /** Optional controlled open state; defaults to true when mounted. */
   readonly open?: boolean | undefined;
@@ -217,6 +222,9 @@ export interface GalaxyChatDockProps {
  */
 export function GalaxyChatDock({
   overlay,
+  draftId,
+  onNewChat,
+  onLeaveDraft,
   onClose,
   open = true,
   headerSlot,
@@ -240,14 +248,16 @@ export function GalaxyChatDock({
 
   const visibleThreadShells = useVisibleThreadShells(open);
 
-  const [showThreads, setShowThreads] = useState(false);
+  const [threadListOwner, setThreadListOwner] = useState<number | null>();
+  const showThreads = threadListOwner === draftId;
+  const setShowThreads = (show: boolean) => setThreadListOwner(show ? draftId : undefined);
   const [hiddenThreadKeys, setHiddenThreadKeys] = useLocalStorage(
     HIDDEN_THREADS_KEY,
     NO_HIDDEN_THREADS,
     HiddenThreadKeys,
   );
   const hiddenThreads = new Set(hiddenThreadKeys);
-  const [draftMode, setDraftMode] = useState(false);
+  const draftMode = draftId !== null;
   const [latestAssistantText, setLatestAssistantText] = useState<string | null>(null);
   const [geom, setGeom] = useState<GalaxyChatDockGeometry>(() => loadDockGeometry());
   const [snapToLeft, setSnapToLeft] = useState(false);
@@ -276,12 +286,12 @@ export function GalaxyChatDock({
     null,
   );
 
-  const selected = draftMode
-    ? null
-    : (threads.find((thread) => galaxyThreadKeyOf(thread) === view.chatThreadKey) ??
-      lastOpened ??
-      workingThreads[0] ??
-      null);
+  const currentThread =
+    threads.find((thread) => galaxyThreadKeyOf(thread) === view.chatThreadKey) ??
+    lastOpened ??
+    workingThreads[0] ??
+    null;
+  const selected = draftMode ? null : currentThread;
 
   const selectedKey = selected ? galaxyThreadKeyOf(selected) : null;
   const fallbackEnvironmentId: EnvironmentId | null =
@@ -290,9 +300,20 @@ export function GalaxyChatDock({
     environments[0]?.environmentId ??
     null;
   const defaultProject =
+    projects.find(
+      (project) =>
+        project.environmentId === currentThread?.environmentId &&
+        project.id === currentThread.projectId,
+    ) ??
     projects.find((project) => project.environmentId === fallbackEnvironmentId) ??
-    projects[0] ??
+    (fallbackEnvironmentId === null ? projects[0] : null) ??
     null;
+  const projectSettings = resolveProjectSettings(
+    environments.find((entry) => entry.environmentId === defaultProject?.environmentId)
+      ?.serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
+    defaultProject?.id ?? null,
+    defaultProject,
+  ).settings;
 
   const floatingLayout = geom.float ? clampFloatingGeometry(geom, viewport) : null;
   const dockedWidth = clampDockedWidth(geom.w, viewport.width);
@@ -518,7 +539,7 @@ export function GalaxyChatDock({
   };
 
   const handleSelectThread = (threadKey: string) => {
-    setDraftMode(false);
+    onLeaveDraft();
     setShowThreads(false);
     updateView({ chatThreadKey: threadKey });
   };
@@ -535,13 +556,8 @@ export function GalaxyChatDock({
     if (hidden && view.chatThreadKey === key) updateView({ chatThreadKey: null });
   };
 
-  const handleNewChat = () => {
-    setDraftMode(true);
-    setShowThreads(false);
-  };
-
   const handleThreadCreated = (threadKey: string) => {
-    setDraftMode(false);
+    onLeaveDraft();
     setShowThreads(false);
     updateView({ chatThreadKey: threadKey });
   };
@@ -641,7 +657,7 @@ export function GalaxyChatDock({
                 aria-label={toggleThreadsLabel}
                 aria-pressed={showThreads}
                 data-active={showThreads ? "true" : undefined}
-                onClick={() => setShowThreads((prev) => !prev)}
+                onClick={() => setShowThreads(!showThreads)}
                 data-galaxy-toggle-threads=""
               >
                 {showThreads ? (
@@ -655,7 +671,7 @@ export function GalaxyChatDock({
 
           <button
             type="button"
-            onClick={() => setShowThreads((prev) => !prev)}
+            onClick={() => setShowThreads(!showThreads)}
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs font-medium text-foreground hover:bg-accent"
           >
             {showThreads ? (
@@ -679,7 +695,7 @@ export function GalaxyChatDock({
                 // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
                 className="ge-dock-btn inline-flex size-7 shrink-0 items-center justify-center"
                 aria-label={gt`New chat`}
-                onClick={handleNewChat}
+                onClick={onNewChat}
                 data-galaxy-header-new-chat=""
               >
                 <PlusIcon className="size-3.5" aria-hidden="true" />
@@ -753,15 +769,21 @@ export function GalaxyChatDock({
               hiddenThreads={hiddenThreads}
               onSetHidden={handleSetHidden}
               onSelectThread={handleSelectThread}
-              onNewChat={handleNewChat}
+              onNewChat={onNewChat}
               onClose={handleCloseThreads}
             />
           </div>
           {!showThreads && (
             <GalaxyChatView
+              key={draftId === null ? selectedKey : `draft:${draftId}`}
               thread={selected}
-              environmentId={selected?.environmentId ?? fallbackEnvironmentId}
+              environmentId={
+                selected?.environmentId ?? defaultProject?.environmentId ?? fallbackEnvironmentId
+              }
               defaultProjectId={defaultProject?.id ?? null}
+              preferredModelSelection={projectSettings.defaultModelSelection ?? null}
+              lastModelSelection={currentThread?.modelSelection ?? null}
+              focusComposer={draftMode}
               onThreadCreated={handleThreadCreated}
               onLatestAssistantText={handleLatestAssistantText}
               onSpeakMessage={handleSpeakMessage}

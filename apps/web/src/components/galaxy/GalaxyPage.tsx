@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, RotateCwIcon, SettingsIcon } from "lucide-react";
+import { MessagesSquareIcon, PlusIcon, RotateCwIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -99,6 +99,13 @@ function postShellVisibilityToFrame(iframe: HTMLIFrameElement | null, hidden: bo
   }
 }
 
+function announceNewChatSupport(frame: HTMLIFrameElement | null) {
+  frame?.contentWindow?.postMessage(
+    { type: "sg-shell-new-chat-ready" },
+    resolvePostMessageOrigin(frame.src, window.location.href),
+  );
+}
+
 function BoardFrame({
   environmentId,
   chatOpen,
@@ -130,7 +137,12 @@ function BoardFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window postMessage bridge for trusted Galaxy board shell actions and unreachable status; sg-theme-changed passes through to useGalaxyTheme
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (!isTrustedGalaxyFrameEvent(event, iframeRef.current, window.location.href)) return;
+      const frame = iframeRef.current;
+      if (!isTrustedGalaxyFrameEvent(event, frame, window.location.href)) return;
+      if (event.data?.type === "sg-shell-new-chat-support") {
+        announceNewChatSupport(frame);
+        return;
+      }
       const shellMessage = parseGalaxyShellOpenMessage(event.data);
       if (shellMessage !== null) {
         handleShellOpen(shellMessage);
@@ -177,6 +189,7 @@ function BoardFrame({
         allow="clipboard-write; fullscreen; microphone; autoplay"
         onLoad={() => {
           postThemeRequestToFrame(iframeRef.current);
+          announceNewChatSupport(iframeRef.current);
           if (paused) {
             postShellVisibilityToFrame(iframeRef.current, true);
           }
@@ -234,6 +247,12 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
   const narrow = useMediaQuery({ max: COLLAPSE_CHAT_BELOW_PX });
   const chatOpen = view.chatOpen ?? !narrow;
   const [reloads, setReloads] = useState(0);
+  const [draftId, setDraftId] = useState<number | null>(null);
+  const nextDraftId = useRef(0);
+  const openNewChat = () => {
+    setDraftId(++nextDraftId.current);
+    updateView({ chatOpen: true });
+  };
   const reload = () => {
     if (environment === null) return;
     refreshGalaxyBoardAddress(environment.environmentId);
@@ -247,6 +266,7 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
       chatOpen,
       setChatOpen: (open) => updateView({ chatOpen: open }),
       openSettings,
+      openNewChat,
     });
   };
 
@@ -364,6 +384,9 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
             <MessagesSquareIcon />
             <span>{gt({ context: "button that shows or hides the chat sidebar" })`Chat`}</span>
           </Button>
+          <Button size="icon-sm" variant="outline" aria-label={gt`New chat`} onClick={openNewChat}>
+            <PlusIcon />
+          </Button>
           <Button
             size="icon-sm"
             variant="outline"
@@ -377,6 +400,9 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
         {chatOpen ? (
           <GalaxyChatDock
             overlay={narrow}
+            draftId={draftId}
+            onNewChat={openNewChat}
+            onLeaveDraft={() => setDraftId((current) => (current === draftId ? null : current))}
             onClose={() => updateView({ chatOpen: false })}
             onLatestAssistantText={handleLatestAssistantText}
           />

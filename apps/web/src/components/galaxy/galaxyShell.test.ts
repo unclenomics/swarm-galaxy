@@ -318,6 +318,7 @@ describe("Galaxy postMessage parsing and trust checks", () => {
         chatOpen: false,
         setChatOpen: (open) => calls.push(`chat:${open}`),
         openSettings: () => calls.push("settings"),
+        openNewChat: () => calls.push("new-chat"),
       },
     );
     applyGalaxyShellOpenMessage(
@@ -326,6 +327,7 @@ describe("Galaxy postMessage parsing and trust checks", () => {
         chatOpen: true,
         setChatOpen: (open) => calls.push(`chat:${open}`),
         openSettings: () => calls.push("settings"),
+        openNewChat: () => calls.push("new-chat"),
       },
     );
     applyGalaxyShellOpenMessage(
@@ -334,6 +336,7 @@ describe("Galaxy postMessage parsing and trust checks", () => {
         chatOpen: true,
         setChatOpen: (open) => calls.push(`chat:${open}`),
         openSettings: () => calls.push("settings"),
+        openNewChat: () => calls.push("new-chat"),
       },
     );
     applyGalaxyShellOpenMessage(
@@ -342,6 +345,7 @@ describe("Galaxy postMessage parsing and trust checks", () => {
         chatOpen: true,
         setChatOpen: (open) => calls.push(`chat:${open}`),
         openSettings: () => calls.push("settings"),
+        openNewChat: () => calls.push("new-chat"),
       },
     );
     applyGalaxyShellOpenMessage(
@@ -350,9 +354,26 @@ describe("Galaxy postMessage parsing and trust checks", () => {
         chatOpen: false,
         setChatOpen: () => calls.push("unexpected-chat"),
         openSettings: () => calls.push("settings"),
+        openNewChat: () => calls.push("new-chat"),
       },
     );
 
-    expect(calls).toEqual(["chat:true", "chat:false", "chat:true", "chat:false", "settings"]);
+    const message = parseGalaxyShellOpenMessage({ type: "sg-shell-open", target: "new-chat" });
+    if (!message) throw new Error("Expected a valid new chat request");
+    applyGalaxyShellOpenMessage(message, {
+      chatOpen: true,
+      setChatOpen: () => calls.push("unexpected-chat"),
+      openSettings: () => calls.push("unexpected-settings"),
+      openNewChat: () => calls.push("new-chat"),
+    });
+
+    expect(calls).toEqual([
+      "chat:true",
+      "chat:false",
+      "chat:true",
+      "chat:false",
+      "settings",
+      "new-chat",
+    ]);
   });
 });
