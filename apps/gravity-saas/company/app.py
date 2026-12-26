@@ -15,6 +15,7 @@ from flask import (
 )
 
 from .identity import LocalIdentity, Supabase, email_address
+from .products import register as register_products
 from .store import Database, create_company, event, invite, new_id, now
 
 DEMO_ACCOUNTS = {
@@ -58,6 +59,8 @@ def create_app(db, identity, origin, secret, *, local=False):
         if request.host != parsed.netloc:
             abort(400)
         if request.method == "POST":
+            if request.endpoint == "write_product":
+                request.max_form_memory_size = 240_000
             expected = session.get("csrf", "")
             if request.headers.get("Origin") != origin or not expected:
                 abort(403)
@@ -69,7 +72,8 @@ def create_app(db, identity, origin, secret, *, local=False):
         response.headers.update({
             "Cache-Control": "private, no-store",
             "Content-Security-Policy": "default-src 'none'; style-src 'self'; "
-            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            + ("; script-src 'self'; connect-src 'self'" if request.endpoint == "products" else ""),
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "same-origin",
         })
@@ -298,6 +302,7 @@ def create_app(db, identity, origin, secret, *, local=False):
         }
         return page("error", error.code, error=messages[error.code])
 
+    register_products(app, db, membership)
     return app
 
 
