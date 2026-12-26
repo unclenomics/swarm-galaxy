@@ -276,11 +276,21 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
     if (displays.multiple) void window.desktopBridge?.revealWindow();
     void navigate({ to: "/settings" });
   };
+  const setChatOpen = (open: boolean) => {
+    if (!open) displays.closeChat();
+    updateView({ chatOpen: open });
+  };
+  const toggleChat = () => {
+    setChatOpen(displays.raise("chat") || !chatOpen);
+  };
   const handleShellOpen = (message: GalaxyShellOpenMessage) => {
-    if (message.target === "chat" && message.open !== false && displays.raise("chat")) return;
+    if (message.target === "chat" && message.open !== false && displays.raise("chat")) {
+      setChatOpen(true);
+      return;
+    }
     applyGalaxyShellOpenMessage(message, {
       chatOpen,
-      setChatOpen: (open) => updateView({ chatOpen: open }),
+      setChatOpen,
       openSettings,
       openNewChat,
     });
@@ -348,15 +358,13 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
       draftId={draftId}
       onNewChat={openNewChat}
       onLeaveDraft={() => setDraftId((current) => (current === draftId ? null : current))}
-      onClose={() => {
-        displays.chat?.window.close();
-        updateView({ chatOpen: false });
-      }}
+      onClose={() => setChatOpen(false)}
+      onPopOutWindow={displays.popOutChat}
       onDockWindow={
         displays.chat
           ? () => {
-              displays.chat?.window.close();
-              updateView({ chatOpen: true });
+              setChatOpen(true);
+              displays.closeChat();
               void window.desktopBridge?.revealWindow();
             }
           : undefined
@@ -419,9 +427,7 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
             variant={chatOpen ? "secondary" : "outline"}
             aria-pressed={chatOpen}
             data-galaxy-shell-toggle="chat"
-            onClick={() => {
-              if (!displays.raise("chat")) updateView({ chatOpen: !chatOpen });
-            }}
+            onClick={toggleChat}
           >
             <MessagesSquareIcon />
             <span>{gt({ context: "button that shows or hides the chat sidebar" })`Chat`}</span>

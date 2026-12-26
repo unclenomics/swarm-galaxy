@@ -207,6 +207,7 @@ export interface GalaxyChatDockProps {
   readonly onLeaveDraft: () => void;
   readonly onClose: () => void;
   readonly onDockWindow?: (() => void) | undefined;
+  readonly onPopOutWindow?: (() => Promise<boolean>) | undefined;
   /** Optional controlled open state; defaults to true when mounted. */
   readonly open?: boolean | undefined;
   /** Optional header slot where plugins like galaxyTts read-aloud toggle plug in cleanly. */
@@ -228,6 +229,7 @@ export function GalaxyChatDock({
   onLeaveDraft,
   onClose,
   onDockWindow,
+  onPopOutWindow,
   open = true,
   headerSlot,
   onLatestAssistantText,
@@ -325,7 +327,7 @@ export function GalaxyChatDock({
     onClose();
   };
 
-  const handleToggleFloat = () => {
+  const handleToggleFloat = async () => {
     if (onDockWindow) {
       saveDockGeometry({ ...geom, open: true, float: false });
       onDockWindow();
@@ -337,6 +339,7 @@ export function GalaxyChatDock({
       saveDockGeometry(next);
       return;
     }
+    if (await onPopOutWindow?.()) return;
     const nextX = geom.x < SNAP_DOCK_LEFT_PX ? DEFAULT_FLOAT_OFFSET_PX : geom.x;
     const nextY = geom.y < 8 ? DEFAULT_FLOAT_OFFSET_PX : geom.y;
     const next = clampFloatingGeometry(
@@ -728,7 +731,7 @@ export function GalaxyChatDock({
                 aria-label={toggleFloatLabel}
                 aria-pressed={canDock}
                 data-galaxy-dock-float=""
-                onClick={handleToggleFloat}
+                onClick={() => void handleToggleFloat()}
               >
                 {canDock ? (
                   <>

@@ -13,12 +13,15 @@ import { buildGalaxyThemeStyle, useGalaxyTheme } from "./galaxyTheme";
 type View = "galaxy" | "chat" | "backlog";
 type Secondary = Exclude<View, "galaxy">;
 type Pane = {
+  readonly name: string;
   readonly window: Window;
   readonly root: HTMLElement;
   readonly popups: HTMLElement;
   readonly dispose: () => void;
 };
 type Panes = Partial<Record<Secondary, Pane>>;
+
+let openedChatWindows = 0;
 
 function showTab(host: Window, tab: "galaxy" | "backlog") {
   const frame = host.document.querySelector<HTMLIFrameElement>("iframe[data-galaxy-board-frame]");
@@ -30,7 +33,11 @@ function showTab(host: Window, tab: "galaxy" | "backlog") {
 export function useGalaxyWindows(enabled: boolean) {
   const [count, setCount] = useState(() => (window.desktopBridge?.onGalaxyDisplays ? 0 : 1));
   const [panes, setPanes] = useState<Panes>({});
-  const request = useRef<((view: Secondary) => Promise<boolean>) | null>(null);
+  const controls = useRef<{
+    ensure: (view: Secondary) => Promise<boolean>;
+    raise: (view: Secondary) => boolean;
+    closeChat: () => void;
+  } | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the native display subscription and own each about:blank window for the lifetime of the board
   useEffect(() => {
@@ -40,47 +47,75 @@ export function useGalaxyWindows(enabled: boolean) {
     let previous = 1;
     const current: Panes = {};
     const opening = new Map<Secondary, Promise<boolean>>();
-    const open = async (view: Secondary) => {
-      const name = `sg-workspace-${view}`;
+    // An explicit dock or close takes precedence over later display changes.
+    let autoPopOutChat = true;
+    const open = async (view: Secondary, isRequested: () => boolean) => {
+      // Chromium can still associate a closing window with its old name.
+      const name =
+        view === "chat" ? `sg-workspace-chat-${++openedChatWindows}` : "sg-workspace-backlog";
       await bridge.allowThreadPopout(name);
-      if (!active) return false;
+      if (!active || !isRequested()) return false;
       const child = window.open("about:blank", name, "popup");
       if (!child) return false;
-      const stop = preparePopoutDocument(child.document, name);
-      const root = child.document.body.appendChild(document.createElement("div"));
-      const popups = child.document.body.appendChild(document.createElement("div"));
-      const dispose = () => {
-        if (current[view]?.window !== child) return;
-        stop();
-        delete current[view];
-        if (active) setPanes({ ...current });
-      };
-      current[view] = { window: child, root, popups, dispose };
-      child.addEventListener("pagehide", dispose, { once: true });
-      setPanes({ ...current });
-      return true;
+      try {
+        const stop = preparePopoutDocument(child.document, name);
+        const root = child.document.body.appendChild(document.createElement("div"));
+        const popups = child.document.body.appendChild(document.createElement("div"));
+        const dispose = () => {
+          if (current[view]?.window !== child) return;
+          stop();
+          delete current[view];
+          if (active) setPanes({ ...current });
+        };
+        current[view] = { name, window: child, root, popups, dispose };
+        child.addEventListener("pagehide", dispose, { once: true });
+        setPanes({ ...current });
+        return true;
+      } catch (error) {
+        child.close();
+        throw error;
+      }
     };
     const ensure = (view: Secondary) => {
-      if (current[view] && !current[view].window.closed) return Promise.resolve(true);
+      const pane = current[view];
+      if (pane && !pane.window.closed) return Promise.resolve(true);
+      pane?.dispose();
       const previousOpen = opening.get(view);
       if (previousOpen) return previousOpen;
-      const result = open(view)
+      const isRequested = () => opening.get(view) === result;
+      const result: Promise<boolean> = open(view, isRequested)
         .catch(() => false)
-        .finally(() => opening.delete(view));
+        .finally(() => {
+          if (isRequested()) opening.delete(view);
+        });
       opening.set(view, result);
       return result;
     };
-    request.current = ensure;
+    controls.current = {
+      ensure,
+      raise: (view) => {
+        const pane = current[view];
+        if (!pane || pane.window.closed) return opening.has(view);
+        if (view === "backlog") showTab(pane.window, "backlog");
+        void bridge.revealThreadPopout(pane.name);
+        return true;
+      },
+      closeChat: () => {
+        autoPopOutChat = false;
+        opening.delete("chat");
+        current.chat?.window.close();
+      },
+    };
     const unsubscribe = bridge.onGalaxyDisplays((next) => {
       setCount(next);
       // Keep the same DOM and draft on removal. The desktop moves those windows on screen.
-      if (previous < 2 && next >= 2) void ensure("chat");
+      if (autoPopOutChat && previous < 2 && next >= 2) void ensure("chat");
       if (previous < 3 && next >= 3) void ensure("backlog");
       previous = next;
     });
     return () => {
       active = false;
-      request.current = null;
+      controls.current = null;
       setPanes({});
       unsubscribe();
       for (const pane of Object.values(current)) {
@@ -90,17 +125,14 @@ export function useGalaxyWindows(enabled: boolean) {
     };
   }, [enabled]);
 
-  const raise = (view: Secondary) => {
-    const pane = panes[view];
-    if (!pane || pane.window.closed) return false;
-    if (view === "backlog") showTab(pane.window, "backlog");
-    void window.desktopBridge?.revealThreadPopout(`sg-workspace-${view}`);
-    return true;
-  };
+  const raise = (view: Secondary) => controls.current?.raise(view) ?? false;
   const select = async (view: View, openDock: () => void) => {
     if (view !== "galaxy") {
-      if (raise(view)) return;
-      if (count >= (view === "chat" ? 2 : 3) && (await request.current?.(view))) return;
+      if (raise(view)) {
+        if (view === "chat") openDock();
+        return;
+      }
+      if (view === "backlog" && count >= 3 && (await controls.current?.ensure(view))) return;
     }
     void window.desktopBridge?.revealWindow();
     if (view === "chat") openDock();
@@ -111,6 +143,11 @@ export function useGalaxyWindows(enabled: boolean) {
     ...panes,
     raise,
     select,
+    closeChat: () => controls.current?.closeChat(),
+    popOutChat:
+      enabled && window.desktopBridge?.onGalaxyDisplays
+        ? () => controls.current?.ensure("chat") ?? Promise.resolve(false)
+        : undefined,
     ready: count !== 0,
     multiple: count > 1 || Boolean(panes.chat || panes.backlog),
   };
