@@ -1,4 +1,5 @@
-import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { readRequestEvidence } from "./ProviderRequestEvidence.ts";
+import { AuthDiagnosticsReadScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import { OrchestrationV2ThreadBoundedSnapshot } from "@t3tools/contracts/orchestrationV2";
@@ -6,6 +7,7 @@ import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedB
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -248,6 +250,54 @@ export const layer = HttpApiBuilder.group(
             traceLocalHandlerWork,
           );
           return HttpServerResponse.stream(body, { contentType: "application/json" });
+        }),
+      )
+      .handle(
+        "providerRequestEvidence",
+        Effect.fn("environment.orchestration.providerRequestEvidence")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* requireEnvironmentScope(AuthDiagnosticsReadScope);
+          const { threadId, runId } = args.params;
+          const { thread, runs } = yield* threadManagement
+            .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
+            .pipe(
+              Effect.catch(
+                Effect.fnUntraced(function* (error) {
+                  if (isThreadNotFound(error))
+                    return yield* failEnvironmentNotFound("thread_not_found");
+                  return yield* failEnvironmentInternal("provider_request_evidence_failed", error);
+                }),
+              ),
+            );
+          if (runs.length === 0) return yield* failEnvironmentNotFound("thread_not_found");
+          const project = yield* projectStore
+            .get(thread.projectId)
+            .pipe(
+              Effect.catch((cause) =>
+                failEnvironmentInternal("provider_request_evidence_failed", cause),
+              ),
+            );
+          if (Option.isNone(project)) return yield* failEnvironmentNotFound("thread_not_found");
+          const environmentId = yield* environment.getEnvironmentId;
+          const evidence = yield* readRequestEvidence(
+            sql,
+            {
+              environmentId,
+              projectId: thread.projectId,
+              threadId,
+              runId,
+            },
+            Date.now(),
+          ).pipe(
+            Effect.catch(() =>
+              failEnvironmentInternal("provider_request_evidence_failed", undefined),
+            ),
+          );
+          return HttpServerResponse.text(JSON.stringify(evidence), {
+            contentType: "application/json",
+            headers: { "cache-control": "private, no-store" },
+          });
         }),
       )
       .handle(

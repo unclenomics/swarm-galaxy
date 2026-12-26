@@ -212,6 +212,7 @@ export interface StartTurnOptions {
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
   readonly inlineContextLength?: number;
+  readonly requestEvidence?: ProviderAdapter.ProviderAdapterTurnInput["requestEvidence"];
   readonly onPromptOffer?: ProviderAdapter.ProviderAdapterTurnInput["onPromptOffer"];
   readonly nativeThreadHasTurns?: boolean;
   readonly restartContinuationOfRunId?: RunId;
@@ -242,6 +243,7 @@ export interface TurnHandle {
     options?: {
       readonly messageId?: MessageId;
       readonly requeuedIfUnread?: boolean;
+      readonly requestEvidence?: ProviderAdapter.ProviderAdapterRequestEvidence;
       readonly providerTurnId?: ProviderTurnId;
       readonly modelSelection?: ModelSelection;
       readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
@@ -765,6 +767,9 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
           ...(turnOptions.inlineContextLength === undefined
             ? {}
             : { inlineContextLength: turnOptions.inlineContextLength }),
+          ...(turnOptions.requestEvidence === undefined
+            ? {}
+            : { requestEvidence: turnOptions.requestEvidence }),
           ...(turnOptions.onPromptOffer === undefined
             ? {}
             : { onPromptOffer: turnOptions.onPromptOffer }),
@@ -872,6 +877,9 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
                     providerThread: refreshProviderThread(),
                     providerTurnId,
                     message: turnMessage(steerText, { messageId }),
+                    ...(steerOptions.requestEvidence === undefined
+                      ? {}
+                      : { requestEvidence: steerOptions.requestEvidence }),
                     ...(steerOptions.requeuedIfUnread === undefined
                       ? {}
                       : { requeuedIfUnread: steerOptions.requeuedIfUnread }),

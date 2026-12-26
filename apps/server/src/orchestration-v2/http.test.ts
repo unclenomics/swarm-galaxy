@@ -69,6 +69,8 @@ import * as OrchestrationHttp from "./http.ts";
 import { OrchestratorProjectionError } from "./Orchestrator.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { openRequestEvidence } from "./ProviderRequestEvidence.ts";
+import { testEvidenceIdentity } from "../../testkit/requestEvidenceFixture.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -158,6 +160,7 @@ const rolledBackRun = Schema.decodeSync(OrchestrationV2Run)({
 const serveOrchestrationHttp = (
   allowed: () => boolean,
   getThreadSnapshot?: ThreadManagementService.ThreadManagementServiceShape["getThreadSnapshot"],
+  diagnosticsAllowed = () => false,
 ) =>
   Effect.gen(function* () {
     const runtime = ProviderReplayHarness.layerWithRegistry(
@@ -204,7 +207,10 @@ const serveOrchestrationHttp = (
                 sessionId: AuthSessionId.make("test-session"),
                 subject: "test",
                 method: "bearer-access-token",
-                scopes: new Set<AuthEnvironmentScope>(allowed() ? ["orchestration:read"] : []),
+                scopes: new Set<AuthEnvironmentScope>([
+                  ...(allowed() ? ["orchestration:read" as const] : []),
+                  ...(diagnosticsAllowed() ? ["diagnostics:read" as const] : []),
+                ]),
               }),
             ),
           ),
@@ -250,6 +256,34 @@ const serveOrchestrationHttp = (
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
     return { services, eventSink, handler };
   });
+
+it.effect("requires both scopes to read provider request evidence", () =>
+  Effect.gen(function* () {
+    let orchestration = false;
+    let diagnostics = false;
+    const { handler } = yield* serveOrchestrationHttp(
+      () => orchestration,
+      undefined,
+      () => diagnostics,
+    );
+    const read = () =>
+      Effect.promise(() =>
+        handler(
+          new Request(
+            `http://localhost/api/orchestration/threads/${thread.id}/runs/missing-run/request-evidence`,
+          ),
+        ),
+      );
+    expect((yield* read()).status).toBe(403);
+    orchestration = true;
+    expect((yield* read()).status).toBe(403);
+    orchestration = false;
+    diagnostics = true;
+    expect((yield* read()).status).toBe(403);
+    orchestration = true;
+    expect((yield* read()).status).toBe(404);
+  }).pipe(Effect.scoped),
+);
 
 it.effect("exports full history with size, scope, and missing-thread checks", () =>
   Effect.gen(function* () {
@@ -408,6 +442,91 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
     allowed = false;
     expect((yield* read(thread.id)).status).toBe(403);
   }),
+);
+
+it.effect("serves safe request evidence from a delegated worker's run", () =>
+  Effect.gen(function* () {
+    const { services, eventSink, handler } = yield* serveOrchestrationHttp(
+      () => true,
+      undefined,
+      () => true,
+    );
+    const stamp = "2026-09-29T00:00:00.000Z";
+    const projectStore = Context.get(services, ProjectStore.ProjectStoreV2);
+    yield* projectStore.apply({
+      type: "project.created",
+      aggregateKind: "project",
+      aggregateId: thread.projectId,
+      sequence: 0,
+      eventId: EventId.make("request-evidence-project"),
+      occurredAt: stamp,
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      payload: {
+        projectId: thread.projectId,
+        title: "Evidence test project",
+        workspaceRoot: "/evidence-test",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    });
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("request-evidence-run"),
+          type: "run.created",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: { ...rolledBackRun, status: "completed" },
+        },
+      ],
+    });
+    const parent = { threadId: ThreadId.make("parent-thread"), environmentId };
+    const capture = yield* openRequestEvidence({
+      thread: { ...thread, delegatedFrom: { ...parent, title: "Private parent title" } },
+      runId: rolledBackRun.id,
+      attemptId: testEvidenceIdentity.attemptId,
+      turnOrdinal: 1,
+      driver: "claude",
+      mode: "prompt",
+    }).pipe(
+      Effect.provideService(SqlClient.SqlClient, Context.get(services, SqlClient.SqlClient)),
+      Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
+        getEnvironmentId: Effect.succeed(environmentId),
+      }),
+    );
+    const secret = "PLANTED-PRIVATE-FIXTURE-185";
+    expect(capture).toBeDefined();
+    capture!.observe("claude.query.offer", [{ source: "message", text: secret }], 0);
+    yield* capture!.persist("adapter-returned");
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request(
+          `http://localhost/api/orchestration/threads/${thread.id}/runs/${rolledBackRun.id}/request-evidence`,
+        ),
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const body = yield* Effect.promise(() => response.text());
+    expect(body).not.toContain(secret);
+    expect(body).not.toContain("Private parent title");
+    expect(JSON.parse(body)).toMatchObject([
+      {
+        version: 1,
+        environmentId,
+        projectId: thread.projectId,
+        runId: rolledBackRun.id,
+        parent,
+        downstream: "unknown",
+        observations: [{ text: [{ utf8Bytes: Buffer.byteLength(secret) }] }],
+      },
+    ]);
+  }).pipe(Effect.scoped),
 );
 
 const decodeThreadSnapshot = Schema.decodeUnknownSync(

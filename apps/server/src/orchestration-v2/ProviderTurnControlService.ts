@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
+import { openRequestEvidence } from "./ProviderRequestEvidence.ts";
 import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -436,8 +437,28 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
-          yield* loaded.session.value
+          const session = loaded.session.value;
+          const attemptId = loaded.providerTurn.runAttemptId;
+          const evidence =
+            attemptId === null
+              ? undefined
+              : yield* projections.getThreadRecords(input.threadId, []).pipe(
+                  Effect.flatMap(({ thread }) =>
+                    openRequestEvidence({
+                      thread,
+                      runId: run.id,
+                      attemptId,
+                      turnOrdinal: loaded.providerTurn.ordinal,
+                      driver: session.driver,
+                      mode: "steer",
+                    }),
+                  ),
+                  Effect.orElseSucceed(() => undefined),
+                );
+          yield* evidence?.persist("pending") ?? Effect.void;
+          yield* session
             .steerTurn({
+              ...(evidence === undefined ? {} : { requestEvidence: evidence }),
               threadId: input.threadId,
               runId: run.id,
               providerThread: loaded.providerThread,
@@ -471,6 +492,7 @@ export const layer: Layer.Layer<
               },
             })
             .pipe(
+              Effect.onExit((exit) => evidence?.complete(exit) ?? Effect.void),
               Effect.catchTags({
                 ProviderAdapterSteerDeclinedError: (cause) =>
                   Effect.fail(

@@ -3728,6 +3728,25 @@ function isSupportedClaudeImageMimeType(
   return supportedClaudeImageMimeTypes.has(mimeType);
 }
 
+function observeClaudePrompt(
+  evidence: ProviderAdapter.ProviderAdapterRequestEvidence,
+  operation: "claude.query.offer" | "claude.query.steer",
+  userMessage: SDKUserMessage,
+) {
+  const content = userMessage.message.content;
+  evidence.observe(
+    operation,
+    typeof content === "string"
+      ? [{ source: "message", text: content }]
+      : content.flatMap((block) =>
+          block.type === "text" ? [{ source: "message" as const, text: block.text }] : [],
+        ),
+    typeof content === "string"
+      ? 0
+      : content.filter((block) => block.type === "image" || block.type === "document").length,
+  );
+}
+
 export function makeClaudeUserMessage(input: {
   readonly text: string;
   readonly priority?: SDKUserMessage["priority"];
@@ -16624,8 +16643,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
-            Effect.flatMap((program) =>
-              queryRunner
+            Effect.flatMap((program) => {
+              const instruction = queryOptions.systemPrompt;
+              turnInput.requestEvidence?.observe(
+                "claude.query.open",
+                typeof instruction === "string"
+                  ? [{ source: "t3-query-instructions", text: instruction }]
+                  : instruction && "append" in instruction && instruction.append !== undefined
+                    ? [{ source: "t3-query-instructions", text: instruction.append }]
+                    : [],
+                0,
+              );
+              return queryRunner
                 .open({
                   threadId: turnInput.threadId,
                   providerSessionId: input.providerSessionId,
@@ -16643,8 +16672,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 .pipe(
                   Effect.map((querySession) => ({ program, querySession })),
                   Effect.ensuring(Effect.suspend(() => reportStartupPhase(openPhase))),
-                ),
-            ),
+                );
+            }),
           );
           // The SDK spawns the CLI when a query opens, so only the open waits for a provider update.
           const { program, querySession } = yield* (
@@ -17317,11 +17346,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ? Effect.void
                 : Effect.suspend(() => startUserTurnForWakeReports(context.nativeThreadId)).pipe(
                     Effect.andThen(
-                      Effect.uninterruptibleMask((restore) =>
-                        restore(querySession.query.offer(userMessage, commitOffer)).pipe(
+                      Effect.uninterruptibleMask((restore) => {
+                        if (turnInput.requestEvidence !== undefined) {
+                          observeClaudePrompt(
+                            turnInput.requestEvidence,
+                            "claude.query.offer",
+                            userMessage,
+                          );
+                        }
+                        return restore(querySession.query.offer(userMessage, commitOffer)).pipe(
                           Effect.tap(() => Effect.sync(commitOffer)),
-                        ),
-                      ),
+                        );
+                      }),
                     ),
                   );
             if (userMessage !== null && !turnInput.resume) {
@@ -17793,6 +17829,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 return next;
               });
               yield* emitSteerStatus(currentTurn, messageId, "pending");
+              if (turnInput.requestEvidence !== undefined) {
+                observeClaudePrompt(turnInput.requestEvidence, "claude.query.steer", userMessage);
+              }
               yield* existing.query.offer(userMessage, commitOffer);
             }).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, Number.POSITIVE_INFINITY));
             yield* Effect.uninterruptibleMask((restore) =>

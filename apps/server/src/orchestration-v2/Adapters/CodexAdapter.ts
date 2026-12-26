@@ -11,6 +11,7 @@ import {
   revertCodexThreadAfterTurn,
   revertCodexThreadFromKnownTurns,
 } from "../../provider/CodexThreadRevert.ts";
+import type { ProviderInstructionSourceReport } from "@t3tools/contracts/environmentHttp";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import {
@@ -3009,7 +3010,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
           string,
-          { servers: ReadonlySet<string>; backgroundCompaction: boolean; hasT3Mcp: boolean }
+          {
+            servers: ReadonlySet<string>;
+            backgroundCompaction: boolean;
+            hasT3Mcp: boolean;
+            ruleSourceReport: typeof ProviderInstructionSourceReport.Type | undefined;
+          }
         >();
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
@@ -3018,13 +3024,34 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           names: CodexMcpServerNames,
           backgroundCompaction: boolean,
           hasT3Mcp: boolean,
+          operation: (typeof ProviderInstructionSourceReport.Type)["operation"],
+          response: unknown,
         ) => {
           const previous = loadedConfig.get(id);
+          const sources =
+            typeof response === "object" &&
+            response !== null &&
+            "instructionSources" in response &&
+            Array.isArray(response.instructionSources)
+              ? response.instructionSources
+              : undefined;
           loadedConfig.set(id, {
             servers: new Set([...(previous?.servers ?? []), ...names.all]),
             // An in-place resume cannot change async compaction.
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
             hasT3Mcp: previous?.hasT3Mcp ?? hasT3Mcp,
+            ruleSourceReport:
+              sources === undefined
+                ? undefined
+                : {
+                    operation,
+                    observedAtEpochMs: Date.now(),
+                    names: sources.slice(0, 32).map((value: unknown) => {
+                      const name = typeof value === "string" ? value.split(/[\\/]/).at(-1) : "";
+                      return name === "AGENTS.md" || name === "AGENTS.override.md" ? name : "other";
+                    }),
+                    omitted: Math.max(0, sources.length - 32),
+                  },
           });
         };
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
@@ -9454,7 +9481,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 return Effect.fail(cause);
               },
             }),
-            Effect.tap(() =>
+            Effect.tap((response) =>
               Effect.sync(() => {
                 archivedThreads.delete(threadId);
                 recordLoad(
@@ -9462,6 +9489,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   mcpServerNames,
                   Object.hasOwn(params.config, "features.async_compaction"),
                   Object.hasOwn(params.config, `mcp_servers.${CODEX_T3_MCP_SERVER}`),
+                  "thread/resume",
+                  response,
                 );
               }),
             ),
@@ -9682,6 +9711,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             pendingTurn.hasPrompt = input.length > 0;
             pendingTurn.startSent = true;
             const turnTrigger = pendingTurn.hasPrompt ? codexTurnTrigger(turnInput) : undefined;
+            turnInput.requestEvidence?.observe(
+              "codex.turn/start",
+              [
+                ...Object.values(turnStartParams.additionalContext ?? {}).map((entry) => ({
+                  source: "t3-additional-context" as const,
+                  text: entry.value,
+                })),
+                ...input.flatMap((item) =>
+                  item.type === "text" ? [{ source: "message" as const, text: item.text }] : [],
+                ),
+              ],
+              input.filter(
+                (item) =>
+                  item.type === "image" || item.type === "localImage" || item.type === "audio",
+              ).length,
+              loadedConfig.get(threadId)?.ruleSourceReport,
+            );
             const started = yield* client
               .request("turn/start", {
                 ...turnStartParams,
@@ -10279,6 +10325,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                           mcpServerNames,
                           backgroundCompaction,
                           mcpSession !== undefined,
+                          "thread/start",
+                          response,
                         );
                       }),
                     ),
@@ -10426,6 +10474,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 new Map(current).set(threadId, { turnInput }),
               );
               // Clear on interruption; a late turn/started must not be adopted after an interrupted start.
+              turnInput.requestEvidence?.observe("codex.thread/compact/start", [], 0);
               yield* client.request("thread/compact/start", { threadId }).pipe(
                 Effect.onError(() =>
                   Ref.update(pendingRootTurns, (current) => {
@@ -10453,19 +10502,25 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           injectHistory: Effect.fn("CodexAdapter.injectHistory")(
             function* (input) {
               const threadId = yield* getNativeThreadId(input.providerThread);
-              return yield* client
-                .request("thread/inject_items", {
-                  threadId,
-                  items: historyResponseItems(input.messages, input.context),
-                })
-                .pipe(
-                  Effect.as(true),
-                  // Retry only unknown-method errors, which precede history mutation. Transport or payload errors leave delivery ambiguous.
-                  Effect.catchTags({
-                    CodexAppServerRequestError: (error) =>
-                      error.code === -32601 ? Effect.succeed(false) : Effect.fail(error),
-                  }),
-                );
+              const items = historyResponseItems(input.messages, input.context);
+              input.requestEvidence?.observe(
+                "codex.thread/inject_items",
+                items.flatMap((item) =>
+                  item.content.map((block) => ({
+                    source: "t3-history" as const,
+                    text: block.text,
+                  })),
+                ),
+                0,
+              );
+              return yield* client.request("thread/inject_items", { threadId, items }).pipe(
+                Effect.as(true),
+                // Retry only unknown-method errors, which precede history mutation. Transport or payload errors leave delivery ambiguous.
+                Effect.catchTags({
+                  CodexAppServerRequestError: (error) =>
+                    error.code === -32601 ? Effect.succeed(false) : Effect.fail(error),
+                }),
+              );
             },
             Effect.mapError(
               (cause) =>
@@ -10634,17 +10689,28 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 message: turnInput.message,
               });
               yield* emitProviderEvent(pendingSteer);
+              const notes = unsentNotes.map((entry) => ({
+                type: "text" as const,
+                text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
+              }));
+              turnInput.requestEvidence?.observe(
+                "codex.turn/steer",
+                [
+                  ...notes.map(({ text }) => ({ source: "t3-additional-context" as const, text })),
+                  ...codexInput.flatMap((item) =>
+                    item.type === "text" ? [{ source: "message" as const, text: item.text }] : [],
+                  ),
+                ],
+                codexInput.filter(
+                  (item) =>
+                    item.type === "image" || item.type === "localImage" || item.type === "audio",
+                ).length,
+              );
               yield* client
                 .request("turn/steer", {
                   clientUserMessageId,
                   expectedTurnId: activeTurn.nativeTurnId,
-                  input: [
-                    ...unsentNotes.map((entry) => ({
-                      type: "text" as const,
-                      text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
-                    })),
-                    ...codexInput,
-                  ],
+                  input: [...notes, ...codexInput],
                   threadId,
                 })
                 .pipe(
@@ -11808,6 +11874,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 mcpServerNames,
                 forkBackgroundCompaction,
                 mcpSession !== undefined,
+                "thread/fork",
+                response,
               );
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {
