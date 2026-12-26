@@ -6,17 +6,14 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { resolvePostMessageOrigin } from "../../lib/gamepadNav";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   useConnectedEnvironmentIds,
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
-import {
-  GALAXY_VIEW_NAME,
-  refreshGalaxyBoardAddress,
-  useGalaxyBoardAddress,
-} from "../../state/galaxy";
+import { GALAXY_VIEW_NAME, useGalaxyBoardAddress } from "../../state/galaxy";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -24,6 +21,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { GalaxyChatDock } from "./GalaxyChatDock";
 import { GalaxyFpsCounter } from "./GalaxyFpsCounter";
+import { GalaxyWindow, GalaxyWindowBar, useGalaxyWindows } from "./GalaxyWindows";
 import {
   applyGalaxyShellOpenMessage,
   isTrustedGalaxyFrameEvent,
@@ -107,6 +105,7 @@ function announceNewChatSupport(frame: HTMLIFrameElement | null) {
 }
 
 function BoardFrame({
+  workspace,
   environmentId,
   chatOpen,
   paused,
@@ -115,16 +114,27 @@ function BoardFrame({
   onShellOpen,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly workspace?: "galaxy" | "backlog" | undefined;
   readonly chatOpen: boolean;
   readonly paused: boolean;
   readonly onRetry: () => void;
   readonly onOpenSettings: () => void;
   readonly onShellOpen: (message: GalaxyShellOpenMessage) => void;
 }) {
+  const gt = useGT();
   const address = useGalaxyBoardAddress(environmentId);
   // The first address is kept: a later ticket for the same board would only reload it.
   const [source, setSource] = useState<string | null>(null);
-  if (source === null && address.status === "ready") setSource(address.url);
+  if (source === null && address.status === "ready") {
+    if (window.desktopBridge?.onGalaxyDisplays) {
+      const url = new URL(address.url, window.location.href);
+      url.searchParams.set("sgView", workspace ?? "single");
+      setSource(url.href);
+    } else {
+      setSource(address.url);
+    }
+  }
+  const host = useOwnerWindow();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [unreachable, setUnreachable] = useState<{
@@ -153,9 +163,9 @@ function BoardFrame({
         setUnreachable({ active: true, origin: statusMessage.origin ?? null });
       }
     };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
+    host.addEventListener("message", onMessage);
+    return () => host.removeEventListener("message", onMessage);
+  }, [host]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests the active board theme from the iframe when the chat dock opens so theme vars stay in sync
   useEffect(() => {
@@ -183,7 +193,7 @@ function BoardFrame({
       <iframe
         ref={iframeRef}
         src={source}
-        title={GALAXY_VIEW_NAME}
+        title={workspace === "backlog" ? gt`Backlog` : GALAXY_VIEW_NAME}
         data-galaxy-board-frame=""
         className="size-full border-0"
         allow="clipboard-write; fullscreen; microphone; autoplay"
@@ -245,23 +255,29 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
     null;
   const stillLoading = connected.some((entry) => entry.serverConfig === null);
   const narrow = useMediaQuery({ max: COLLAPSE_CHAT_BELOW_PX });
-  const chatOpen = view.chatOpen ?? !narrow;
+  const displays = useGalaxyWindows(environment !== null);
+  const chatOpen = Boolean(displays.chat) || (view.chatOpen ?? !narrow);
+  const selectView = (target: "galaxy" | "chat" | "backlog") => {
+    void displays.select(target, () => updateView({ chatOpen: true }));
+  };
   const [reloads, setReloads] = useState(0);
   const [draftId, setDraftId] = useState<number | null>(null);
   const nextDraftId = useRef(0);
   const openNewChat = () => {
+    displays.raise("chat");
     setDraftId(++nextDraftId.current);
     updateView({ chatOpen: true });
   };
   const reload = () => {
     if (environment === null) return;
-    refreshGalaxyBoardAddress(environment.environmentId);
     setReloads((count) => count + 1);
   };
   const openSettings = () => {
+    if (displays.multiple) void window.desktopBridge?.revealWindow();
     void navigate({ to: "/settings" });
   };
   const handleShellOpen = (message: GalaxyShellOpenMessage) => {
+    if (message.target === "chat" && message.open !== false && displays.raise("chat")) return;
     applyGalaxyShellOpenMessage(message, {
       chatOpen,
       setChatOpen: (open) => updateView({ chatOpen: open }),
@@ -326,11 +342,35 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
     }, AUTO_READ_DEBOUNCE_MS);
   };
 
+  const chat = chatOpen ? (
+    <GalaxyChatDock
+      overlay={!displays.chat && narrow}
+      draftId={draftId}
+      onNewChat={openNewChat}
+      onLeaveDraft={() => setDraftId((current) => (current === draftId ? null : current))}
+      onClose={() => {
+        displays.chat?.window.close();
+        updateView({ chatOpen: false });
+      }}
+      onDockWindow={
+        displays.chat
+          ? () => {
+              displays.chat?.window.close();
+              updateView({ chatOpen: true });
+              void window.desktopBridge?.revealWindow();
+            }
+          : undefined
+      }
+      onLatestAssistantText={handleLatestAssistantText}
+    />
+  ) : null;
+
   return (
     <SidebarInset
       {...workspaceAreaProps("galaxy", 1)}
       className="h-dvh min-h-0 w-full overflow-hidden overscroll-y-none"
     >
+      {displays.multiple ? <GalaxyWindowBar view="galaxy" select={selectView} /> : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background sm:flex-row">
         {/* Phone shell bar (<640px): the mobile SWARM CONTROL board has no Chat/Settings rail,
             so phones need direct toggles while desktop & Steam Deck stay headerless. */}
@@ -379,7 +419,9 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
             variant={chatOpen ? "secondary" : "outline"}
             aria-pressed={chatOpen}
             data-galaxy-shell-toggle="chat"
-            onClick={() => updateView({ chatOpen: !chatOpen })}
+            onClick={() => {
+              if (!displays.raise("chat")) updateView({ chatOpen: !chatOpen });
+            }}
           >
             <MessagesSquareIcon />
             <span>{gt({ context: "button that shows or hides the chat sidebar" })`Chat`}</span>
@@ -397,15 +439,26 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
             <SettingsIcon />
           </Button>
         </header>
-        {chatOpen ? (
-          <GalaxyChatDock
-            overlay={narrow}
-            draftId={draftId}
-            onNewChat={openNewChat}
-            onLeaveDraft={() => setDraftId((current) => (current === draftId ? null : current))}
-            onClose={() => updateView({ chatOpen: false })}
-            onLatestAssistantText={handleLatestAssistantText}
-          />
+        {displays.chat ? (
+          <GalaxyWindow pane={displays.chat} view="chat" select={selectView}>
+            {chat}
+          </GalaxyWindow>
+        ) : (
+          chat
+        )}
+        {displays.backlog && environment ? (
+          <GalaxyWindow pane={displays.backlog} view="backlog" select={selectView}>
+            <BoardFrame
+              key={`backlog:${environment.environmentId}:${reloads}`}
+              workspace="backlog"
+              environmentId={environment.environmentId}
+              chatOpen={false}
+              paused={paused}
+              onRetry={reload}
+              onOpenSettings={openSettings}
+              onShellOpen={handleShellOpen}
+            />
+          </GalaxyWindow>
         ) : null}
         <div className="relative min-h-0 min-w-0 flex-1">
           {environment !== null && withBoard.length > 1 ? (
@@ -433,8 +486,8 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
               </Select>
             </div>
           ) : null}
-          {environment === null ? (
-            stillLoading ? (
+          {environment === null || !displays.ready ? (
+            stillLoading || (environment !== null && !displays.ready) ? (
               <div className="flex size-full items-center justify-center">
                 <Spinner />
               </div>
@@ -464,6 +517,7 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
           ) : (
             <BoardFrame
               key={`${environment.environmentId}:${reloads}`}
+              workspace={displays.multiple ? "galaxy" : undefined}
               environmentId={environment.environmentId}
               chatOpen={chatOpen}
               paused={paused}

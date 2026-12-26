@@ -234,6 +234,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           get: Effect.sync(() => testSettings),
           getPreferences: Effect.sync(() => testSettings),
           load: Effect.sync(() => testSettings),
+          setGalaxyPlacements: () => Effect.die("unexpected Galaxy layout update"),
           setMainWindowBounds: () => Effect.die("unexpected main window bounds update"),
           setServerExposureMode: () => Effect.die("unexpected server exposure update"),
           setTailscaleServe: () => Effect.die("unexpected Tailscale Serve update"),

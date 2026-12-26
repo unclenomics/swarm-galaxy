@@ -253,6 +253,18 @@ function stylesLoaded(child: Document): Promise<unknown> {
   );
 }
 
+/** Share the app style sheets and native button insets with an empty Electron pop-out. */
+export function preparePopoutDocument(child: Document, name: string): () => void {
+  makeNodesWithThisDocument(child);
+  trackPenPresses(child);
+  const stopMirroringDocument = mirrorDocumentStyles(child);
+  const stopTrackingWindowButtons = trackWindowButtons(child, name);
+  return () => {
+    stopMirroringDocument();
+    stopTrackingWindowButtons();
+  };
+}
+
 const opening = new Set<string>();
 // One entry for each open that is still waiting. `closeAllThreadPopouts` calls them.
 const cancelPendingOpens = new Set<() => void>();
@@ -289,14 +301,7 @@ export async function openThreadPopout(
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
-    makeNodesWithThisDocument(child.document);
-    trackPenPresses(child.document);
-    const stopMirroringDocument = mirrorDocumentStyles(child.document);
-    const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
-    const stopMirroringStyles = () => {
-      stopMirroringDocument();
-      stopTrackingWindowButtons();
-    };
+    const stopMirroringStyles = preparePopoutDocument(child.document, name);
     pending = { window: child, stopMirroringStyles };
     // A window closed while it gets ready never reports its styles as loaded.
     const closed = new Promise<"closed">((resolve) => {

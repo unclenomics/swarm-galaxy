@@ -20246,6 +20246,7 @@
     " is not responding. Start the board server or set SWARM_GALAXY_BOARD_URL, then retry."
   ],
   "a269ad7e13ae5af9": "The Galaxy board server is not responding. Start the board server or set SWARM_GALAXY_BOARD_URL, then retry.",
+  "add61d1394f2447b": "백로그",
   "f7546885f7689f27": [
     [
       "count",
