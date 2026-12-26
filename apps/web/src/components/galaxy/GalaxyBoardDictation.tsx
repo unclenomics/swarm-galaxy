@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef, type RefObject } from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useEnvironmentSpeechInput } from "~/speech/useEnvironmentSpeechInput";
@@ -7,11 +7,19 @@ import { isTrustedGalaxyFrameEvent } from "./galaxyShell";
 type Request = { source: Window; origin: string; id: string };
 const EMPTY_DRAFT = { text: "", selection: { start: 0, end: 0 } };
 
-export function GalaxyBoardDictation({ environmentId }: { environmentId: EnvironmentId }) {
+export function GalaxyBoardDictation({
+  environmentId,
+  frameRef,
+  host,
+}: {
+  environmentId: EnvironmentId;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+  host: Window;
+}) {
   const request = useRef<Request | null>(null);
   const speech = useEnvironmentSpeechInput({
     environmentId,
-    ownerKey: "galaxy-board-dictation",
+    ownerKey: "galaxy-board-dictation:" + useId(),
     offerSetup: false,
     readsActivity: false,
     cleanup: false,
@@ -27,8 +35,8 @@ export function GalaxyBoardDictation({ environmentId }: { environmentId: Environ
   });
 
   const onMessage = useEffectEvent((event: MessageEvent) => {
-    const frame = document.querySelector<HTMLIFrameElement>("[data-galaxy-board-frame]");
-    if (!isTrustedGalaxyFrameEvent(event, frame, window.location.href) || !frame?.contentWindow)
+    const frame = frameRef.current;
+    if (!isTrustedGalaxyFrameEvent(event, frame, host.location.href) || !frame?.contentWindow)
       return;
     const message = event.data;
     const source = frame.contentWindow;
@@ -80,29 +88,29 @@ export function GalaxyBoardDictation({ environmentId }: { environmentId: Environ
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- services the board frame's explicitly started dictation session
   useEffect(() => {
     const listener = (event: MessageEvent) => onMessage(event);
-    window.addEventListener("message", listener);
-    const frame = document.querySelector<HTMLIFrameElement>("[data-galaxy-board-frame]");
-    const origin = frame ? new URL(frame.src, window.location.href).origin : null;
+    host.addEventListener("message", listener);
+    const frame = frameRef.current;
+    const origin = frame ? new URL(frame.src, host.location.href).origin : null;
     if (frame?.contentWindow && origin && origin !== "null") {
       frame.contentWindow.postMessage({ type: "sg-dictation-query" }, origin);
     }
     return () => {
-      window.removeEventListener("message", listener);
+      host.removeEventListener("message", listener);
       detach();
     };
-  }, [environmentId]);
+  }, [environmentId, frameRef, host]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces availability when voice setup or microphone ownership changes
   useEffect(() => {
-    const frame = document.querySelector<HTMLIFrameElement>("[data-galaxy-board-frame]");
+    const frame = frameRef.current;
     if (!frame?.contentWindow) return;
-    const origin = new URL(frame.src, window.location.href).origin;
+    const origin = new URL(frame.src, host.location.href).origin;
     if (origin === "null") return;
     frame.contentWindow.postMessage(
       { type: "sg-dictation-availability", available: speech.available || speech.busyElsewhere },
       origin,
     );
-  }, [speech.available, speech.busyElsewhere]);
+  }, [frameRef, host, speech.available, speech.busyElsewhere]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the iframe when its requested recording has finished
   useEffect(() => {

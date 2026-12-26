@@ -61,6 +61,7 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as WslImagePaste from "./WslImagePaste.ts";
 import { makeAltMenuTap } from "./AltMenuTap.ts";
+import { watchGalaxyWindows } from "./GalaxyWindows.ts";
 import { watchMacKeyHold } from "./MacKeyHold.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
@@ -732,6 +733,26 @@ export const make = Effect.gen(function* () {
       yield* electronWindow.destroyAll;
       return Option.none();
     }
+    const registerGalaxyWindow = watchGalaxyWindows(
+      window,
+      Electron.screen,
+      persistedSettings.galaxyPlacements ?? [],
+      (placements) => {
+        runFork(
+          desktopSettings.setGalaxyPlacements(placements).pipe(
+            Effect.catch((error) =>
+              logWindowWarning("could not save Galaxy window positions", {
+                message: error.message,
+              }),
+            ),
+          ),
+        );
+      },
+      (ms, task) => {
+        const fiber = runFork(Effect.sleep(ms).pipe(Effect.andThen(Effect.sync(task))));
+        return () => runFork(Fiber.interrupt(fiber));
+      },
+    );
     window.webContents.on("dom-ready", () => {
       void trackHostComposition(window.webContents).catch(() => {});
     });
@@ -985,6 +1006,7 @@ export const make = Effect.gen(function* () {
     });
     window.webContents.on("did-create-window", (popout, { frameName }) => {
       threadPopouts.set(frameName, popout);
+      registerGalaxyWindow(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
       holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);

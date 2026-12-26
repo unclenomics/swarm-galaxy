@@ -206,6 +206,7 @@ export interface GalaxyChatDockProps {
   readonly onNewChat: () => void;
   readonly onLeaveDraft: () => void;
   readonly onClose: () => void;
+  readonly onDockWindow?: (() => void) | undefined;
   /** Optional controlled open state; defaults to true when mounted. */
   readonly open?: boolean | undefined;
   /** Optional header slot where plugins like galaxyTts read-aloud toggle plug in cleanly. */
@@ -226,6 +227,7 @@ export function GalaxyChatDock({
   onNewChat,
   onLeaveDraft,
   onClose,
+  onDockWindow,
   open = true,
   headerSlot,
   onLatestAssistantText,
@@ -315,7 +317,7 @@ export function GalaxyChatDock({
     defaultProject,
   ).settings;
 
-  const floatingLayout = geom.float ? clampFloatingGeometry(geom, viewport) : null;
+  const floatingLayout = geom.float && !onDockWindow ? clampFloatingGeometry(geom, viewport) : null;
   const dockedWidth = clampDockedWidth(geom.w, viewport.width);
 
   const handleClose = () => {
@@ -324,6 +326,11 @@ export function GalaxyChatDock({
   };
 
   const handleToggleFloat = () => {
+    if (onDockWindow) {
+      saveDockGeometry({ ...geom, open: true, float: false });
+      onDockWindow();
+      return;
+    }
     if (geom.float) {
       const next: GalaxyChatDockGeometry = { ...geom, open: true, float: false };
       setGeom(next);
@@ -590,7 +597,7 @@ export function GalaxyChatDock({
     : {
         left: 0,
         top: 0,
-        width: `${dockedWidth}px`,
+        width: onDockWindow ? "100%" : `${dockedWidth}px`,
         height: "100%",
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
@@ -599,7 +606,8 @@ export function GalaxyChatDock({
   const isFloating = floatingLayout !== null;
   const showScrim = overlay && !isFloating;
   const toggleThreadsLabel = showThreads ? gt`Back to chat` : gt`Show chats`;
-  const toggleFloatLabel = isFloating ? gt`Dock on the left` : gt`Pop out into a movable window`;
+  const canDock = isFloating || Boolean(onDockWindow);
+  const toggleFloatLabel = canDock ? gt`Dock on the left` : gt`Pop out into a movable window`;
 
   return (
     <>
@@ -640,7 +648,7 @@ export function GalaxyChatDock({
         <div
           // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-head selector is defined in ./galaxyTheme.css
           className="ge-dock-head flex h-10 shrink-0 cursor-move select-none touch-none items-center gap-1 px-2"
-          onPointerDown={handleHeaderPointerDown}
+          onPointerDown={onDockWindow ? undefined : handleHeaderPointerDown}
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
@@ -718,11 +726,11 @@ export function GalaxyChatDock({
                 // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
                 className="ge-dock-btn inline-flex h-7 shrink-0 items-center gap-1 px-1.5 text-3xs font-bold tracking-wider uppercase"
                 aria-label={toggleFloatLabel}
-                aria-pressed={isFloating}
+                aria-pressed={canDock}
                 data-galaxy-dock-float=""
                 onClick={handleToggleFloat}
               >
-                {isFloating ? (
+                {canDock ? (
                   <>
                     <ArrowLeftToLineIcon className="size-3 shrink-0" aria-hidden="true" />
                     <span>{gt`DOCK`}</span>
@@ -792,7 +800,7 @@ export function GalaxyChatDock({
         </div>
 
         {/* Resize handles: multi-edge + diagonal-hatched corner grips when floating, right edge when docked */}
-        {isFloating ? (
+        {onDockWindow ? null : isFloating ? (
           <>
             <div
               role="separator"

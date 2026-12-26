@@ -1182,6 +1182,8 @@ export interface DesktopBridge {
    * `window.open`, so this lets the next `window.open("about:blank", name)` through.
    */
   allowThreadPopout: (name: string) => Promise<void>;
+  /** Replays the current number of Galaxy displays, limited to three. */
+  onGalaxyDisplays?: (listener: (count: number) => void) => () => void;
   revealThreadPopout: (name: string) => Promise<void>;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:

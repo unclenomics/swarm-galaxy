@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { useGT } from "gt-react";
 
 import { resolveVoiceButtonLabel, useBrowserSpeechFallback } from "./GalaxyVoiceInput";
 import { useEnvironmentSpeechInput } from "~/speech/useEnvironmentSpeechInput";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
@@ -42,14 +43,16 @@ function canEdit(field: Field) {
 }
 
 function isCandidate(field: Element): field is Field {
-  if (!(field instanceof HTMLElement) || field.matches("[readonly], [aria-readonly=true]")) {
+  if (
+    field.matches("[readonly], [aria-readonly=true]") ||
+    field.closest("[data-ge-own-dictation]")
+  ) {
     return false;
   }
-  if (field.closest("[data-ge-own-dictation]")) return false;
-  if (field instanceof HTMLInputElement) return INPUT_TYPES.test(field.type);
+  if (field.tagName === "INPUT") return INPUT_TYPES.test((field as HTMLInputElement).type);
   return (
-    field instanceof HTMLTextAreaElement ||
-    (field.isContentEditable && !field.parentElement?.isContentEditable)
+    field.tagName === "TEXTAREA" ||
+    ((field as HTMLElement).isContentEditable && !field.parentElement?.isContentEditable)
   );
 }
 
@@ -98,6 +101,7 @@ function writeDraft(
     Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, text);
     if (field.selectionStart !== null) field.setSelectionRange(selection.start, selection.end);
   } else {
+    const document = field.ownerDocument;
     const range = document.createRange();
     range.selectNodeContents(field);
     const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
@@ -127,6 +131,9 @@ function writeDraft(
 
 function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId }) {
   const gt = useGT();
+  const host = useOwnerWindow();
+  const document = host.document;
+  const ownerKey = "galaxy-field-dictation:" + useId();
   const fields = useRef(new Map<Field, HTMLButtonElement>());
   const current = useRef<{
     field: Field;
@@ -137,10 +144,10 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
   const timer = useRef<number | undefined>(undefined);
 
   const show = (message: string) => {
-    window.clearTimeout(timer.current);
+    host.clearTimeout(timer.current);
     if (notice.current) notice.current.textContent = message;
     if (message) {
-      timer.current = window.setTimeout(() => {
+      timer.current = host.setTimeout(() => {
         if (notice.current) notice.current.textContent = "";
       }, 6000);
     }
@@ -158,7 +165,7 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
 
   const speech = useEnvironmentSpeechInput({
     environmentId,
-    ownerKey: "galaxy-field-dictation",
+    ownerKey,
     offerSetup: false,
     readsActivity: false,
     cleanup: false,
@@ -167,7 +174,7 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
   });
 
   const browser = useBrowserSpeechFallback({
-    ownerKey: "galaxy-field-dictation",
+    ownerKey,
     disabled: false,
     onTranscript: (spoken) => {
       const target = current.current;
@@ -283,7 +290,7 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
       controls.set(field, button);
     }
     function scan(node: Node) {
-      if (!(node instanceof Element) || node.classList.contains("galaxy-field-mic")) return;
+      if (!isElementOfAnyWindow(node) || node.classList.contains("galaxy-field-mic")) return;
       if (node.matches(FIELD_SELECTOR)) add(node);
       node.querySelectorAll(FIELD_SELECTOR).forEach(add);
     }
@@ -298,7 +305,7 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === "attributes") {
-          if (record.target instanceof Element && record.target.matches(FIELD_SELECTOR))
+          if (isElementOfAnyWindow(record.target) && record.target.matches(FIELD_SELECTOR))
             add(record.target);
         } else {
           record.addedNodes.forEach(scan);
@@ -336,8 +343,9 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
         const field = current.current?.field;
         if (
           field &&
-          event.target instanceof Node &&
-          !field.contains(event.target) &&
+          event.target &&
+          "nodeType" in event.target &&
+          !field.contains(event.target as Node) &&
           event.target !== controls.get(field)
         )
           cancel();
@@ -352,15 +360,16 @@ function NativeFieldDictation({ environmentId }: { environmentId: EnvironmentId 
       },
       options,
     );
-    window.addEventListener("pagehide", () => cancel(), options);
+    host.addEventListener("pagehide", () => cancel(), options);
+    host.addEventListener("blur", () => cancel(), options);
     return () => {
       listeners.abort();
       observer.disconnect();
       for (const [field, button] of controls) remove(field, button);
       cancel();
-      window.clearTimeout(timer.current);
+      host.clearTimeout(timer.current);
     };
-  }, []);
+  }, [document, host]);
 
   return <div className="galaxy-field-mic-status" ref={notice} role="status" />;
 }

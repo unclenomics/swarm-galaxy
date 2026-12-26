@@ -33,7 +33,20 @@ const CustomFrontend = Schema.Union([
 ]);
 export type CustomFrontend = typeof CustomFrontend.Type;
 
+export const GalaxyPlacement = Schema.Struct({
+  view: Schema.Literals(["galaxy", "chat", "backlog"]),
+  displays: Schema.String,
+  displayId: Schema.Int,
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+  maximized: Schema.Boolean,
+});
+export type GalaxyPlacement = typeof GalaxyPlacement.Type;
+
 export interface DesktopSettings {
+  readonly galaxyPlacements?: readonly GalaxyPlacement[];
   readonly customFrontend: CustomFrontend | null;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
@@ -104,6 +117,7 @@ const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
 const DesktopSettingsDocument = Schema.Struct({
+  galaxyPlacements: optionalReadableKey(Schema.Array(GalaxyPlacement)),
   customFrontend: optionalReadableKey(CustomFrontend),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
@@ -168,6 +182,9 @@ export class DesktopAppSettings extends Context.Service<
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setLocalEnvironmentEnabled: (
       enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setGalaxyPlacements: (
+      placements: readonly GalaxyPlacement[],
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setMainWindowBounds: (
       bounds: DesktopWindowBounds,
@@ -239,6 +256,7 @@ function normalizeDesktopSettingsDocument(
     (parsed.wslBackendEnabled === undefined && parsed.wslMode === "wsl");
 
   return {
+    ...(parsed.galaxyPlacements ? { galaxyPlacements: parsed.galaxyPlacements } : {}),
     customFrontend: parsed.customFrontend ?? null,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
@@ -264,6 +282,7 @@ function toDesktopSettingsDocument(
 ): DesktopSettingsDocument {
   const document: Mutable<DesktopSettingsDocument> = {};
 
+  if (settings.galaxyPlacements?.length) document.galaxyPlacements = settings.galaxyPlacements;
   if (settings.customFrontend) document.customFrontend = settings.customFrontend;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
@@ -577,6 +596,9 @@ export const make = Effect.gen(function* () {
       yield* SynchronizedRef.set(settingsRef, { settings, windowsForLaunch: false });
       return settings;
     }).pipe(Effect.withSpan("desktop.settings.load")),
+    setGalaxyPlacements: Effect.fn("desktop.settings.setGalaxyPlacements")((galaxyPlacements) =>
+      persist((settings) => ({ ...settings, galaxyPlacements })),
+    ),
     setMainWindowBounds: Effect.fn("desktop.settings.setMainWindowBounds")(
       function* (bounds, isMaximized) {
         yield* Effect.annotateCurrentSpan({
@@ -691,6 +713,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
                 ? { settings: state.settings, windowsForLaunch: false }
                 : state,
             ] as const,
+        ),
+        setGalaxyPlacements: Effect.fn("DesktopAppSettings.setGalaxyPlacements")(
+          (galaxyPlacements) => update((settings) => ({ ...settings, galaxyPlacements })),
         ),
         setMainWindowBounds: Effect.fn("DesktopAppSettings.setMainWindowBounds")(
           function (bounds, isMaximized) {
