@@ -135,6 +135,9 @@ import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
+import * as GalaxyNode from "./galaxy/GalaxyNode.ts";
+import * as GalaxyBoard from "./galaxy/GalaxyBoard.ts";
+import * as GalaxyHttp from "./galaxy/GalaxyHttp.ts";
 import * as GalaxyBoardProxy from "./galaxy/GalaxyBoardProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -1042,6 +1045,7 @@ const layerMakeRoutes = Layer.mergeAll(
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     GalaxyBoardProxy.layer,
+    GalaxyHttp.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
@@ -1103,6 +1107,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(PreviewBrowser.layer),
+  Layer.provide(GalaxyBoard.layer.pipe(Layer.provide(GalaxyNode.layer))),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(

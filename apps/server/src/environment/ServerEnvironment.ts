@@ -26,7 +26,7 @@ import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
-import { galaxyBoardOrigin } from "../galaxy/boardConfig.ts";
+import { galaxyBoardOrigin, galaxyConfig } from "../galaxy/boardConfig.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -219,6 +219,7 @@ export const make = Effect.gen(function* () {
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
 
+  const galaxy = yield* galaxyConfig;
   const galaxyBoard = yield* galaxyBoardOrigin.pipe(Effect.orElseSucceed(() => undefined));
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
   const windowsDrivePaths = yield* opensWindowsDrivePaths();
@@ -229,6 +230,11 @@ export const make = Effect.gen(function* () {
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {
       repositoryIdentity: true,
+      ...(galaxy.role === "authority" && path.isAbsolute(galaxy.dataDir)
+        ? { galaxyNativeBoard: true, galaxyWorkerNode: true }
+        : galaxy.role === "worker"
+          ? { galaxyWorkerNode: true }
+          : {}),
       ...(galaxyBoard === undefined ? {} : { galaxyBoard: true }),
       connectionProbe: true,
       attachmentUploads: true,

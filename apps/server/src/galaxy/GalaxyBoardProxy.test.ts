@@ -78,7 +78,11 @@ const makeFixture = Effect.fn("makeFixture")(function* (options?: {
           Layer.provideMerge(Layer.succeed(ServerSecretStore.ServerSecretStore, secrets)),
           Layer.provideMerge(Layer.succeed(Mac.Mac, mac)),
           Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, client)),
-          Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...options?.env } }))),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { SWARM_GALAXY_LEGACY_IFRAME: "1", ...options?.env } }),
+            ),
+          ),
         ),
         { disableLogger: true },
       ),

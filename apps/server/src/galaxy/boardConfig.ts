@@ -17,7 +17,19 @@ export const resolveBoardOrigin = (configured: string): string | undefined => {
 };
 
 /** The board this server serves; undefined when it is turned off. */
-export const galaxyBoardOrigin = Config.String("SWARM_GALAXY_BOARD_URL").pipe(
-  Config.withDefault(DEFAULT_BOARD_URL),
-  Config.map(resolveBoardOrigin),
-);
+export const galaxyBoardOrigin = Config.all({
+  legacy: Config.String("SWARM_GALAXY_LEGACY_IFRAME").pipe(Config.withDefault("0")),
+  url: Config.String("SWARM_GALAXY_BOARD_URL").pipe(Config.withDefault(DEFAULT_BOARD_URL)),
+}).pipe(Config.map(({ legacy, url }) => (legacy === "1" ? resolveBoardOrigin(url) : undefined)));
+
+const setting = (name: string) => Config.String(name).pipe(Config.withDefault(""));
+export const galaxyConfig = Config.all({
+  role: setting("SWARM_GALAXY_BOARD_ROLE"),
+  dataDir: setting("SWARM_GALAXY_DATA_DIR"),
+  queueDir: setting("FILM_QUEUE_DIR"),
+  leases: setting("SWARM_GALAXY_LEASES"),
+  media: setting("SWARM_GALAXY_MEDIA_DIR"),
+  authority: setting("SWARM_GALAXY_AUTHORITY_ENV_ID"),
+  laptop: setting("SWARM_GALAXY_LAPTOP_ENV_ID"),
+  deck: setting("SWARM_GALAXY_DECK_ENV_ID"),
+});

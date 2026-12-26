@@ -542,7 +542,18 @@ import {
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
+import * as Galaxy from "./galaxy.ts";
 export const WS_METHODS = {
+  galaxySubscribeControlRoom: "galaxy.subscribeControlRoom",
+  galaxySubscribeTickets: "galaxy.subscribeTickets",
+  galaxySubscribeOps: "galaxy.subscribeOps",
+  galaxyTicketsGet: "galaxy.tickets.get",
+  galaxyTicketsReady: "galaxy.tickets.ready",
+  galaxyTicketsCreate: "galaxy.tickets.create",
+  galaxyTicketsSetPriority: "galaxy.tickets.setPriority",
+  galaxyTicketsTransition: "galaxy.tickets.transition",
+  galaxySprintsMutate: "galaxy.sprints.mutate",
+  galaxyHeavyWorkEnqueue: "galaxy.heavyWork.enqueue",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2795,7 +2806,61 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const galaxyError = Schema.Union([EnvironmentAuthorizationError, Galaxy.GalaxyOperationError]);
 export const WsRpcGroup = RpcGroup.make(
+  Rpc.make(WS_METHODS.galaxySubscribeControlRoom, {
+    payload: Schema.Struct({}),
+    success: Galaxy.GalaxyControlRoom,
+    error: galaxyError,
+    stream: true,
+  }),
+  Rpc.make(WS_METHODS.galaxySubscribeTickets, {
+    payload: Schema.Struct({}),
+    success: Galaxy.GalaxyTicketsEvent,
+    error: galaxyError,
+    stream: true,
+  }),
+  Rpc.make(WS_METHODS.galaxySubscribeOps, {
+    payload: Schema.Struct({}),
+    success: Galaxy.GalaxyOps,
+    error: galaxyError,
+    stream: true,
+  }),
+  Rpc.make(WS_METHODS.galaxyTicketsGet, {
+    payload: Galaxy.GalaxyTicketId,
+    success: Galaxy.GalaxyTicketDetail,
+    error: galaxyError,
+  }),
+  Rpc.make(WS_METHODS.galaxyTicketsReady, {
+    payload: Galaxy.GalaxyReady,
+    success: Schema.Struct({ tickets: Schema.Array(Galaxy.GalaxyTicket) }),
+    error: galaxyError,
+  }),
+  Rpc.make(WS_METHODS.galaxyTicketsCreate, {
+    payload: Galaxy.GalaxyCreate,
+    success: Galaxy.GalaxyTicketId,
+    error: galaxyError,
+  }),
+  Rpc.make(WS_METHODS.galaxyTicketsSetPriority, {
+    payload: Galaxy.GalaxySetPriority,
+    success: Galaxy.GalaxyTicketId,
+    error: galaxyError,
+  }),
+  Rpc.make(WS_METHODS.galaxyTicketsTransition, {
+    payload: Galaxy.GalaxyTransition,
+    success: Galaxy.GalaxyTicketId,
+    error: galaxyError,
+  }),
+  Rpc.make(WS_METHODS.galaxySprintsMutate, {
+    payload: Galaxy.GalaxySprintMutation,
+    success: Schema.Array(Galaxy.GalaxySprint),
+    error: galaxyError,
+  }),
+  Rpc.make(WS_METHODS.galaxyHeavyWorkEnqueue, {
+    payload: Galaxy.GalaxyEnqueue,
+    success: Galaxy.GalaxyJob,
+    error: galaxyError,
+  }),
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,

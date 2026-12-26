@@ -100,6 +100,7 @@ import {
   RelayClientInstallFailedError,
   type RelayClientInstallProgressEvent,
 } from "@t3tools/contracts/relayClient";
+import * as GalaxyBoard from "./galaxy/GalaxyBoard.ts";
 import { type RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import type { ScheduledTaskListResult } from "@t3tools/contracts/scheduledTask";
 import {
@@ -3731,7 +3732,18 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const board = yield* GalaxyBoard.GalaxyBoard;
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.galaxySubscribeControlRoom]: () => board.controlRoom,
+          [WS_METHODS.galaxySubscribeTickets]: () => board.tickets,
+          [WS_METHODS.galaxySubscribeOps]: () => board.ops,
+          [WS_METHODS.galaxyTicketsGet]: (input) => board.get(input),
+          [WS_METHODS.galaxyTicketsReady]: (input) => board.ready(input),
+          [WS_METHODS.galaxyTicketsCreate]: (input) => board.create(input),
+          [WS_METHODS.galaxyTicketsSetPriority]: (input) => board.priority(input),
+          [WS_METHODS.galaxyTicketsTransition]: (input) => board.transition(input),
+          [WS_METHODS.galaxySprintsMutate]: (input) => board.sprint(input),
+          [WS_METHODS.galaxyHeavyWorkEnqueue]: (input) => board.enqueue(input),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5308,6 +5320,7 @@ export const layer = Layer.unwrap(
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+    const galaxy = yield* GalaxyBoard.GalaxyBoard;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -5358,6 +5371,7 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
+              Layer.provide(Layer.succeed(GalaxyBoard.GalaxyBoard, galaxy)),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
