@@ -165,7 +165,9 @@ export function FirstRunGate({
       threads: soleThread === null ? [] : [soleThread],
     });
 
-  const galaxyBoardEnabled = serverConfig?.environment.capabilities.galaxyBoard === true;
+  const galaxyCapabilities = serverConfig?.environment.capabilities;
+  const galaxyBoardEnabled =
+    galaxyCapabilities?.galaxyNativeBoard === true || galaxyCapabilities?.galaxyBoard === true;
   const { decision: nextDecision, persistCompletion } = hostedStatic
     ? resolveHostedFirstRunDecision(hydrated)
     : resolveFirstRunDecision({

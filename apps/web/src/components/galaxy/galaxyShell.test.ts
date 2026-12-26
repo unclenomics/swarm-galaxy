@@ -46,6 +46,22 @@ describe("withGalaxyEmbedQuery", () => {
 });
 
 describe("resolveIndexGalaxyLanding", () => {
+  it("lands on the native board when the authority has no legacy board", () => {
+    const authority = {
+      ...makeEnv("authority", "connected", false),
+      serverConfig: { environment: { capabilities: { galaxyNativeBoard: true } } },
+    };
+    expect(
+      resolveIndexGalaxyLanding({
+        environments: [authority],
+        connectedEnvironmentIds: [authority.environmentId],
+        primary: null,
+        expectsPrimary: false,
+        timedOut: false,
+      }),
+    ).toBe("galaxy");
+  });
+
   it("lands on /galaxy when the primary environment supports galaxyBoard", () => {
     const primary = makeEnv("env-1", "connected", true);
     expect(

@@ -424,6 +424,8 @@ function EventRouter({
         return;
       }
       if (
+        payload.environment.capabilities.galaxyNativeBoard === true ||
+        serverConfig?.environment.capabilities.galaxyNativeBoard === true ||
         payload.environment.capabilities.galaxyBoard === true ||
         serverConfig?.environment.capabilities.galaxyBoard === true
       ) {
