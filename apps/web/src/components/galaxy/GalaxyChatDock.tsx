@@ -2,6 +2,7 @@ import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-se
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import {
   ArrowLeftToLineIcon,
@@ -20,6 +21,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -30,6 +32,7 @@ import { GalaxyChatView } from "./GalaxyChatView";
 import {
   deriveThreadStatusKind,
   formatGalaxyThreadLabel,
+  galaxyThreadViewOf,
   galaxyThreadKeyOf,
   GalaxyThreadList,
   ThreadStatusDot,
@@ -41,6 +44,10 @@ import { speakText } from "./galaxyTts";
 import { useGalaxyViewState } from "./galaxyViewState";
 
 export const GALAXY_CHAT_DOCK_STORAGE_KEY = "galaxy.dock.chat";
+
+const HIDDEN_THREADS_KEY = "galaxy.chat.hidden";
+const HiddenThreadKeys = Schema.Array(Schema.String);
+const NO_HIDDEN_THREADS: ReadonlyArray<string> = [];
 
 const MIN_DOCK_WIDTH_PX = 300;
 const MIN_FLOAT_HEIGHT_PX = 240;
@@ -234,12 +241,19 @@ export function GalaxyChatDock({
   const visibleThreadShells = useVisibleThreadShells(open);
 
   const [showThreads, setShowThreads] = useState(false);
+  const [hiddenThreadKeys, setHiddenThreadKeys] = useLocalStorage(
+    HIDDEN_THREADS_KEY,
+    NO_HIDDEN_THREADS,
+    HiddenThreadKeys,
+  );
+  const hiddenThreads = new Set(hiddenThreadKeys);
   const [draftMode, setDraftMode] = useState(false);
   const [latestAssistantText, setLatestAssistantText] = useState<string | null>(null);
   const [geom, setGeom] = useState<GalaxyChatDockGeometry>(() => loadDockGeometry());
   const [snapToLeft, setSnapToLeft] = useState(false);
   const [activeResizeEdge, setActiveResizeEdge] = useState<ResizeEdge | null>(null);
 
+  const threadToggleRef = useRef<HTMLButtonElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
 
@@ -249,14 +263,14 @@ export function GalaxyChatDock({
 
   if (!open) return null;
 
-  const threads = sortThreads(
-    filterSearchableThreads(visibleThreadShells).filter((thread) => thread.archivedAt === null),
-    sortOrder,
-  );
+  const threads = sortThreads(filterSearchableThreads(visibleThreadShells), sortOrder);
 
+  const workingThreads = threads.filter(
+    (thread) => galaxyThreadViewOf(thread, hiddenThreads) === "working",
+  );
   const visited = (thread: EnvironmentThreadShell) =>
     Date.parse(visitedAt[galaxyThreadKeyOf(thread)] ?? "") || 0;
-  const lastOpened = threads.reduce<EnvironmentThreadShell | null>(
+  const lastOpened = workingThreads.reduce<EnvironmentThreadShell | null>(
     (latest, thread) =>
       visited(thread) > (latest === null ? 0 : visited(latest)) ? thread : latest,
     null,
@@ -266,7 +280,7 @@ export function GalaxyChatDock({
     ? null
     : (threads.find((thread) => galaxyThreadKeyOf(thread) === view.chatThreadKey) ??
       lastOpened ??
-      threads[0] ??
+      workingThreads[0] ??
       null);
 
   const selectedKey = selected ? galaxyThreadKeyOf(selected) : null;
@@ -509,6 +523,18 @@ export function GalaxyChatDock({
     updateView({ chatThreadKey: threadKey });
   };
 
+  const handleCloseThreads = () => {
+    setShowThreads(false);
+    threadToggleRef.current?.focus();
+  };
+
+  const handleSetHidden = (key: string, hidden: boolean) => {
+    setHiddenThreadKeys((keys) =>
+      hidden ? [...new Set([...keys, key])] : keys.filter((previous) => previous !== key),
+    );
+    if (hidden && view.chatThreadKey === key) updateView({ chatThreadKey: null });
+  };
+
   const handleNewChat = () => {
     setDraftMode(true);
     setShowThreads(false);
@@ -611,6 +637,7 @@ export function GalaxyChatDock({
                 type="button"
                 // oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-btn selector is defined in ./galaxyTheme.css
                 className="ge-dock-btn inline-flex size-7 shrink-0 items-center justify-center"
+                ref={threadToggleRef}
                 aria-label={toggleThreadsLabel}
                 aria-pressed={showThreads}
                 data-active={showThreads ? "true" : undefined}
@@ -632,9 +659,7 @@ export function GalaxyChatDock({
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs font-medium text-foreground hover:bg-accent"
           >
             {showThreads ? (
-              <span className="truncate">
-                {gt`Chats`} ({threads.length})
-              </span>
+              <span className="truncate">{gt`Chats`}</span>
             ) : selected ? (
               <>
                 <ThreadStatusDot status={deriveThreadStatusKind(selected)} />
@@ -717,17 +742,22 @@ export function GalaxyChatDock({
         {/* Body: either scrollable Thread List or active Chat View */}
         {/* oxlint-disable-next-line shadcn/no-unknown-classes -- .ge-dock-body selector is defined in ./galaxyTheme.css */}
         <div className="ge-dock-body flex min-h-0 flex-1 flex-col overflow-hidden">
-          {showThreads ? (
+          <div className={showThreads ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
             <GalaxyThreadList
               threads={threads}
               environments={environments}
               selectedThreadKey={selectedKey}
               isDraftSelected={draftMode}
               sortOrder={sortOrder}
+              visible={showThreads}
+              hiddenThreads={hiddenThreads}
+              onSetHidden={handleSetHidden}
               onSelectThread={handleSelectThread}
               onNewChat={handleNewChat}
+              onClose={handleCloseThreads}
             />
-          ) : (
+          </div>
+          {!showThreads && (
             <GalaxyChatView
               thread={selected}
               environmentId={selected?.environmentId ?? fallbackEnvironmentId}

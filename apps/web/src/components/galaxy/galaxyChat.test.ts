@@ -20,6 +20,7 @@ import {
   formatGalaxyThreadLabel,
   formatRelativeThreadTimestamp,
   galaxyThreadKeyOf,
+  galaxyThreadViewOf,
   summarizeGalaxyThreadStatuses,
 } from "./GalaxyThreadList";
 
@@ -63,6 +64,24 @@ function makeThread(overrides: {
 }
 
 describe("GalaxyThreadList helpers", () => {
+  it("sets terminal conversations aside while keeping active work visible", () => {
+    const finished = makeThread({ id: "finished", status: "completed" });
+    const waiting = makeThread({ id: "waiting", status: "failed", hasPendingUserInput: true });
+    const hidden = new Set([galaxyThreadKeyOf(waiting)]);
+    expect(galaxyThreadViewOf(finished, hidden)).toBe("finished");
+    expect(galaxyThreadViewOf(waiting, hidden)).toBe("working");
+    expect(galaxyThreadViewOf({ ...finished, settledOverride: "active" }, hidden)).toBe("working");
+    expect(galaxyThreadViewOf({ ...finished, settledOverride: "settled" }, hidden)).toBe("settled");
+    hidden.add(galaxyThreadKeyOf(finished));
+    expect(galaxyThreadViewOf(finished, hidden)).toBe("hidden");
+    expect(
+      galaxyThreadViewOf(
+        { ...finished, source: { ...finished.source, status: "running" } },
+        hidden,
+      ),
+    ).toBe("working");
+  });
+
   it("filters out archived threads, matches query across title/id/branch/preview, and sorts", () => {
     const older = makeThread({
       id: "t-1",
