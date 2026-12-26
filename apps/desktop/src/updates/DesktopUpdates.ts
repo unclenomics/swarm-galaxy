@@ -25,6 +25,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -1652,6 +1653,37 @@ export const make = Effect.gen(function* () {
         const unsubscribe = onLocaleChange(() => runEffect(refreshMessage));
         yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
         return;
+      }
+      const bundledFeed = Option.getOrUndefined(appUpdateYmlConfig);
+      if (
+        environment.isPackaged &&
+        !mockUpdates &&
+        policy.feedUrl === undefined &&
+        bundledFeed?.provider === "generic"
+      ) {
+        const feed = URL.parse(bundledFeed.url ?? "");
+        if (
+          feed?.protocol === "https:" &&
+          !feed.username &&
+          !feed.password &&
+          !feed.search &&
+          !feed.hash
+        ) {
+          const token = yield* fileSystem
+            .readFileString(
+              environment.path.join(environment.stateDir, "swarm-galaxy-update-token"),
+            )
+            .pipe(
+              Effect.map((value) => value.trim()),
+              Effect.option,
+            );
+          if (Option.isSome(token) && /^[A-Za-z0-9_-]{43,256}$/.test(token.value)) {
+            yield* electronUpdater.authorizePrivateFeed({
+              feed,
+              token: Redacted.make(token.value),
+            });
+          }
+        }
       }
       yield* Ref.set(updaterConfiguredRef, true);
 

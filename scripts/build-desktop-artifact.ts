@@ -3014,7 +3014,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       if (url?.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
         return yield* new InvalidGalaxyUpdateFeedError();
       }
-      buildConfig.publish = [{ provider: "generic", url: url.href }];
+      buildConfig.publish = [
+        { provider: "generic", url: url.href, useMultipleRangeRequest: false },
+      ];
     } else if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {

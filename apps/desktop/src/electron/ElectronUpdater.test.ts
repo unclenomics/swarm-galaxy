@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { autoUpdater } from "electron-updater";
 import type * as NodeChildProcess from "node:child_process";
@@ -48,6 +49,58 @@ const childProcess = NodeModule.createRequire(import.meta.url)("node:child_proce
     options: NodeChildProcess.SpawnOptions,
   ) => NodeChildProcess.ChildProcess;
 };
+
+it.effect("scopes the private feed credential to the bundled origin and path", () =>
+  Effect.gen(function* () {
+    const updater = yield* ElectronUpdater.ElectronUpdater;
+    const onBeforeSendHeaders =
+      vi.fn<
+        (
+          listener:
+            | ((
+                details: { url: string; requestHeaders: Record<string, string> },
+                callback: (result: { requestHeaders?: Record<string, string> }) => void,
+              ) => void)
+            | null,
+        ) => void
+      >();
+    const session = vi.spyOn(autoUpdater, "netSession", "get").mockReturnValue({
+      webRequest: { onBeforeSendHeaders },
+    } as unknown as typeof autoUpdater.netSession);
+    yield* Effect.addFinalizer(() => Effect.sync(() => session.mockRestore()));
+    const auth = "Bearer example-pilot-token";
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* updater.authorizePrivateFeed({
+          feed: new URL("https://updates.example.test/linux/x64/pilot/"),
+          token: Redacted.make("example-pilot-token"),
+        });
+        const listener = onBeforeSendHeaders.mock.calls[0]?.[0];
+        assert.isFunction(listener);
+        const result = vi.fn();
+        listener!(
+          {
+            url: "https://updates.example.test/linux/x64/pilot/latest-linux.yml",
+            requestHeaders: { Range: "bytes=0-9" },
+          },
+          result,
+        );
+        assert.deepStrictEqual(result.mock.lastCall, [
+          { requestHeaders: { Range: "bytes=0-9", Authorization: auth } },
+        ]);
+        for (const url of [
+          "https://example.test/linux/x64/pilot/update.AppImage",
+          "https://updates.example.test/linux/x64/pilot-other/update.AppImage",
+          "http://updates.example.test/linux/x64/pilot/update.AppImage",
+        ]) {
+          listener!({ url, requestHeaders: { authorization: auth } }, result);
+          assert.deepStrictEqual(result.mock.lastCall, [{ requestHeaders: {} }]);
+        }
+      }),
+    );
+    assert.deepStrictEqual(onBeforeSendHeaders.mock.lastCall, [null]);
+  }).pipe(Effect.provide(ElectronUpdater.layer)),
+);
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
   "ElectronUpdater macOS install",
