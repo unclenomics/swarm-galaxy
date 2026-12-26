@@ -12,6 +12,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopAppSettings from "./DesktopAppSettings.ts";
 
 const DesktopSettingsPatch = Schema.Struct({
+  galaxyPlacements: Schema.optionalKey(Schema.Array(DesktopAppSettings.GalaxyPlacement)),
   linuxPasswordStore: Schema.optionalKey(
     Schema.Literals(["auto", "gnome-libsecret", "kwallet", "kwallet5", "kwallet6"]),
   ),
@@ -218,6 +219,19 @@ describe("DesktopSettings", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
 
+        const galaxyPlacements = [
+          {
+            view: "chat",
+            displays: "2,7,9",
+            displayId: 7,
+            maximized: false,
+            x: 0.25,
+            y: 0,
+            width: 0.5,
+            height: 1,
+          },
+        ] as const;
+        yield* settings.setGalaxyPlacements(galaxyPlacements);
         yield* settings.setMainWindowBounds({ x: -1200, y: 40, width: 400, height: 360 }, true);
         yield* settings.setServerExposureMode("network-accessible");
 
@@ -225,6 +239,7 @@ describe("DesktopSettings", () => {
           yield* fileSystem.readFileString(environment.desktopSettingsPath),
         );
         assert.deepEqual(persisted, {
+          galaxyPlacements,
           mainWindowBounds: { x: -1200, y: 40, width: 400, height: 360 },
           mainWindowMaximized: true,
           serverExposureMode: "network-accessible",
@@ -234,6 +249,7 @@ describe("DesktopSettings", () => {
           const freshSettings = yield* DesktopAppSettings.DesktopAppSettings;
           return yield* freshSettings.load;
         }).pipe(Effect.provide(DesktopAppSettings.layer));
+        assert.deepEqual(restored.galaxyPlacements, galaxyPlacements);
         assert.deepEqual(restored.mainWindowBounds, persisted.mainWindowBounds);
         assert.isTrue(restored.mainWindowMaximized);
       }),

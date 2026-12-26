@@ -16,6 +16,15 @@ import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
+// The first dom-ready notification can precede mounting the Galaxy route.
+let galaxyDisplays: number | undefined;
+const displayListeners = new Set<(count: number) => void>();
+ipcRenderer.on(IpcChannels.GALAXY_DISPLAYS_CHANNEL, (_event, count: unknown) => {
+  if (count !== 1 && count !== 2 && count !== 3) return;
+  galaxyDisplays = count;
+  for (const listener of displayListeners) listener(count);
+});
+
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
   "started",
@@ -153,6 +162,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   flushLocalStorage: () => ipcRenderer.invoke(IpcChannels.FLUSH_LOCAL_STORAGE_CHANNEL),
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  onGalaxyDisplays: (listener) => {
+    displayListeners.add(listener);
+    if (galaxyDisplays !== undefined) listener(galaxyDisplays);
+    return () => {
+      displayListeners.delete(listener);
+    };
+  },
   allowThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL, name),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,

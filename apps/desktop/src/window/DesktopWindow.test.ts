@@ -23,6 +23,8 @@ vi.mock("electron", async (importOriginal) => ({
     })),
   },
   screen: {
+    on: vi.fn(),
+    off: vi.fn(),
     getAllDisplays: vi.fn(() => [
       {
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
@@ -275,6 +277,7 @@ function layerTest(input: {
     get: Effect.sync(() => desktopSettings),
     getPreferences: Effect.sync(() => desktopSettings),
     load: Effect.sync(() => desktopSettings),
+    setGalaxyPlacements: () => Effect.die("unexpected Galaxy layout update"),
     setMainWindowBounds: (bounds, isMaximized) =>
       Effect.gen(function* () {
         if (input.beforeMainWindowBoundsUpdate) {
@@ -872,7 +875,7 @@ describe("DesktopWindow", () => {
           assert.isTrue(webPreferences.contextIsolation);
           assert.equal(webPreferences.zoomMode, "isolated");
           assert.equal(
-            webPreferences.preload,
+            webPreferences.preload?.replaceAll("\\", "/"),
             "/repo/apps/desktop/dist-electron/preview-pick-preload.cjs",
           );
         }).pipe(Effect.provide(layer));
