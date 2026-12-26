@@ -19,6 +19,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
+import { GalaxyBoardDictation } from "./GalaxyBoardDictation";
 import { GalaxyChatDock } from "./GalaxyChatDock";
 import { GalaxyFpsCounter } from "./GalaxyFpsCounter";
 import { GalaxyWindow, GalaxyWindowBar, useGalaxyWindows } from "./GalaxyWindows";
@@ -190,39 +191,42 @@ function BoardFrame({
 
   if (source !== null) {
     return (
-      <iframe
-        ref={iframeRef}
-        src={source}
-        title={workspace === "backlog" ? gt`Backlog` : GALAXY_VIEW_NAME}
-        data-galaxy-board-frame=""
-        className="size-full border-0"
-        allow="clipboard-write; fullscreen; microphone; autoplay"
-        onLoad={() => {
-          postThemeRequestToFrame(iframeRef.current);
-          announceNewChatSupport(iframeRef.current);
-          if (paused) {
-            postShellVisibilityToFrame(iframeRef.current, true);
-          }
-          try {
-            const docEl = iframeRef.current?.contentDocument?.documentElement;
-            if (docEl?.dataset.galaxyBoardStatus === "unreachable") {
-              setUnreachable({
-                active: true,
-                origin: docEl.dataset.galaxyBoardOrigin ?? null,
-              });
+      <>
+        <GalaxyBoardDictation environmentId={environmentId} frameRef={iframeRef} host={host} />
+        <iframe
+          ref={iframeRef}
+          src={source}
+          title={workspace === "backlog" ? gt`Backlog` : GALAXY_VIEW_NAME}
+          data-galaxy-board-frame=""
+          className="size-full border-0"
+          allow="clipboard-write; fullscreen; microphone; autoplay"
+          onLoad={() => {
+            postThemeRequestToFrame(iframeRef.current);
+            announceNewChatSupport(iframeRef.current);
+            if (paused) {
+              postShellVisibilityToFrame(iframeRef.current, true);
             }
-          } catch {
-            // Cross-origin frame; unreachable fallback still reports via postMessage.
-          }
-        }}
-        onError={() => {
-          setUnreachable({ active: true, origin: null });
-        }}
-        // The board is trusted like the app and needs its own origin; the sandbox only stops
-        // one of its links from navigating the whole app away.
-        // oxlint-disable-next-line react/iframe-missing-sandbox -- see above
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
-      />
+            try {
+              const docEl = iframeRef.current?.contentDocument?.documentElement;
+              if (docEl?.dataset.galaxyBoardStatus === "unreachable") {
+                setUnreachable({
+                  active: true,
+                  origin: docEl.dataset.galaxyBoardOrigin ?? null,
+                });
+              }
+            } catch {
+              // Cross-origin frame; unreachable fallback still reports via postMessage.
+            }
+          }}
+          onError={() => {
+            setUnreachable({ active: true, origin: null });
+          }}
+          // The board is trusted like the app and needs its own origin; the sandbox only stops
+          // one of its links from navigating the whole app away.
+          // oxlint-disable-next-line react/iframe-missing-sandbox -- see above
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+        />
+      </>
     );
   }
 

@@ -170,7 +170,7 @@ const INITIAL_BROWSER_SPEECH_STATE: BrowserSpeechState = {
   isQuietNotice: false,
 };
 
-function useBrowserSpeechFallback(input: {
+export function useBrowserSpeechFallback(input: {
   readonly ownerKey: string;
   readonly disabled: boolean;
   readonly onTranscript: (transcript: string) => void;
@@ -300,9 +300,8 @@ function useBrowserSpeechFallback(input: {
       };
 
       recognition.onend = () => {
-        if (recognitionRef.current === recognition) {
-          recognitionRef.current = null;
-        }
+        if (recognitionRef.current !== recognition) return;
+        recognitionRef.current = null;
         stoppingRef.current = false;
         if (!erroredRef.current) {
           setState(INITIAL_BROWSER_SPEECH_STATE);
@@ -331,6 +330,10 @@ function useBrowserSpeechFallback(input: {
     start,
     stop,
     dismissError,
+    abort: () => {
+      abort();
+      setState(INITIAL_BROWSER_SPEECH_STATE);
+    },
   };
 }
 
@@ -559,16 +562,24 @@ function useTranscriptAppender(input: {
   }, [input]);
 
   const appendTranscript = useStableCallback((transcript: string) => {
-    const nextText = appendTranscriptText(latestTextRef.current, transcript);
-    if (nextText === latestTextRef.current) return;
+    const field = latestInputRef.current.textareaRef.current;
+    const text = field?.value ?? latestTextRef.current;
+    const start = field?.selectionStart ?? text.length;
+    const end = field?.selectionEnd ?? start;
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const left = appendTranscriptText(before, transcript);
+    const right = /^[\p{L}\p{N}]/u.test(after) && /[\p{L}\p{N}]$/u.test(left) ? " " : "";
+    const nextText = left + right + after;
+    if (nextText === text) return;
+    const cursor = left.length + right.length;
     latestTextRef.current = nextText;
     latestInputRef.current.onTextChange(nextText);
     if (typeof window !== "undefined") {
       window.requestAnimationFrame(() => {
         const field = latestInputRef.current.textareaRef.current;
         if (!field || !field.isConnected) return;
-        field.focus({ preventScroll: true });
-        field.setSelectionRange(nextText.length, nextText.length);
+        field.setSelectionRange(cursor, cursor);
       });
     }
   });
@@ -609,7 +620,6 @@ function EnvironmentBackedGalaxyVoiceInput(
         window.requestAnimationFrame(() => {
           const field = latestInputRef.current.textareaRef.current;
           if (!field || !field.isConnected) return;
-          field.focus({ preventScroll: true });
           field.setSelectionRange(selection.start, selection.end);
         });
       }
