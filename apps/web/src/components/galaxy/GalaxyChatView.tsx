@@ -936,6 +936,7 @@ export function GalaxyChatView({
         <div className="flex items-end gap-1.5">
           <textarea
             ref={textareaRef}
+            data-ge-own-dictation=""
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
             onKeyDown={handleKeyDown}

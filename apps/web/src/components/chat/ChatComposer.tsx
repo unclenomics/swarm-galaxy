@@ -2587,39 +2587,37 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const startSetupRecording = useStableCallback(() => void speechInput.setup.startRecording());
   // Another draft's recording dims this mic in place, so the footer keeps its width.
-  const showMic = speechInput.available || speechDownload || speechInput.busyElsewhere;
-  const speechControls =
-    showMic || speechInput.state.phase === "error" ? (
-      <>
-        <ComposerSpeechNotice
-          state={speechInput.state}
-          download={speechDownload}
-          disabled={
-            dictationDisabled ||
-            (!speechInput.available && speechInput.state.errorAction !== "settings")
-          }
-          onStart={() => void speechInput.start()}
-          onCancel={() => speechInput.cancel()}
-          onCancelDownload={() => void speechInput.setup.cancelDownload()}
-          onSkipPostProcessing={() => speechInput.skipPostProcessing()}
-        />
-        {showMic ? (
-          <ComposerSpeechControls
-            floatingStatus
-            download={speechDownload}
-            state={speechInput.state}
-            shortcutLabel={dictationShortcutLabel}
-            rawAudio={speechInput.rawAudio}
-            disabled={dictationDisabled || speechInput.busyElsewhere}
-            onStart={() => void speechInput.start()}
-            onPrewarm={speechInput.prewarm}
-            onStop={() => void speechInput.stop()}
-            onCancel={() => speechInput.cancel()}
-            onSkipPostProcessing={() => speechInput.skipPostProcessing()}
-          />
-        ) : null}
-      </>
-    ) : null;
+  const micUnavailable = !speechInput.available && !speechDownload && !speechInput.busyElsewhere;
+  const speechControls = (
+    <>
+      <ComposerSpeechNotice
+        state={speechInput.state}
+        download={speechDownload}
+        disabled={
+          dictationDisabled ||
+          (!speechInput.available && speechInput.state.errorAction !== "settings")
+        }
+        onStart={() => void speechInput.start()}
+        onCancel={() => speechInput.cancel()}
+        onCancelDownload={() => void speechInput.setup.cancelDownload()}
+        onSkipPostProcessing={() => speechInput.skipPostProcessing()}
+      />
+      <ComposerSpeechControls
+        floatingStatus
+        download={speechDownload}
+        state={speechInput.state}
+        shortcutLabel={dictationShortcutLabel}
+        rawAudio={speechInput.rawAudio}
+        disabled={dictationDisabled || speechInput.busyElsewhere || micUnavailable}
+        unavailableReason={micUnavailable ? gt`Voice input is unavailable` : undefined}
+        onStart={() => void speechInput.start()}
+        onPrewarm={speechInput.prewarm}
+        onStop={() => void speechInput.stop()}
+        onCancel={() => speechInput.cancel()}
+        onSkipPostProcessing={() => speechInput.skipPostProcessing()}
+      />
+    </>
+  );
 
   const resolveActiveComposerTrigger = (): {
     snapshot: { value: string; cursor: number; expandedCursor: number };

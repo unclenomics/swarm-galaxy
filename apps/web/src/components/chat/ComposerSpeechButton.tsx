@@ -82,6 +82,7 @@ type SpeechControlsProps = {
   rawAudio?: boolean | undefined;
   shortcutLabel?: string | null | undefined;
   disabled?: boolean | undefined;
+  unavailableReason?: string | undefined;
   /** Compact matches the `xs` buttons beside text-field editors. */
   size?: "default" | "compact" | undefined;
   /**
@@ -113,21 +114,23 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
   // A failed transcription keeps its audio, so the next press retries it instead of recording.
   const retries =
     !props.rawAudio && phase === "error" && props.state.errorCode === "transcription-failed";
-  const label = idle
-    ? retries
-      ? gt`Retry transcription`
-      : props.rawAudio
-        ? gt`Record audio`
-        : gt`Start voice input`
-    : recording
-      ? gt`Stop voice input`
-      : phase === "transcribing" && props.rawAudio
-        ? gt`Saving…`
-        : (resolveSpeechPresentation(
-            download ? { ...props.state, phase: "preparing" } : props.state,
-            download,
-            m,
-          ).status ?? "");
+  const label =
+    props.unavailableReason ??
+    (idle
+      ? retries
+        ? gt`Retry transcription`
+        : props.rawAudio
+          ? gt`Record audio`
+          : gt`Start voice input`
+      : recording
+        ? gt`Stop voice input`
+        : phase === "transcribing" && props.rawAudio
+          ? gt`Saving…`
+          : (resolveSpeechPresentation(
+              download ? { ...props.state, phase: "preparing" } : props.state,
+              download,
+              m,
+            ).status ?? ""));
   const showsShortcut = (idle || recording) && props.shortcutLabel;
   const onClick = () => {
     if (recording) props.onStop();

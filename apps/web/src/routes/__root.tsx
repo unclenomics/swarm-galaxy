@@ -44,6 +44,7 @@ import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
+import { GalaxyFieldDictation } from "../components/galaxy/GalaxyFieldDictation";
 import { GalaxyMagnifier } from "../components/galaxy/GalaxyMagnifier.tsx";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
@@ -169,6 +170,7 @@ function RootRouteView() {
         <SharedTooltipProvider>
           <RootRouteBranch />
           <GalaxyMagnifier />
+          {isElectron ? <GalaxyFieldDictation /> : null}
         </SharedTooltipProvider>
       </AnchoredToastProvider>
     </ToastProvider>

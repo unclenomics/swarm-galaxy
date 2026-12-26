@@ -1553,6 +1553,7 @@ function ComposerPromptEditorTiptapInner(
       className,
     ),
     "data-testid": "composer-editor",
+    "data-ge-own-dictation": "",
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
     "aria-multiline": "true",

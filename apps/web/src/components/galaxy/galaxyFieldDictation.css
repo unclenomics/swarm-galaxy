@@ -1,0 +1,61 @@
+[data-ge-field-mic] {
+  padding-inline-end: max(2rem, 12%);
+}
+
+input[data-ge-field-mic]:is(
+    [type="password"],
+    [type="search"],
+    [type="number"],
+    [type="date"],
+    [type="time"],
+    [type="datetime-local"],
+    [type="month"],
+    [type="week"]
+  ) {
+  padding-inline-end: 3.1rem;
+}
+
+.galaxy-field-mic {
+  position: absolute;
+  position-visibility: anchors-visible;
+  left: anchor(right);
+  top: anchor(center);
+  translate: calc(-100% - 3px) -50%;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  color: var(--foreground);
+  background: var(--background);
+  cursor: pointer;
+}
+
+.galaxy-field-mic[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.galaxy-field-mic[aria-pressed="true"] {
+  color: white;
+  background: #a32c3d;
+}
+
+.galaxy-field-mic:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.galaxy-field-mic-status:not(:empty) {
+  position: fixed;
+  z-index: 2147483647;
+  inset: auto 1rem 1rem auto;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  color: var(--foreground);
+  background: var(--background);
+  pointer-events: none;
+}

@@ -49,6 +49,8 @@ import {
 } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
+import { captureFileDictationTarget, FileEditorDictation } from "./FileEditorDictation";
+import { isElectron } from "~/env";
 import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {
@@ -1401,7 +1403,20 @@ function EditableFileSurface({
 
   return (
     <EditProvider createEditor={createFileEditor}>
-      <div ref={setSurfaceElement} className="flex min-h-0 flex-1">
+      <div ref={setSurfaceElement} className="flex min-h-0 flex-1 flex-col">
+        {isElectron ? (
+          <FileEditorDictation
+            key={relativePath}
+            environmentId={environmentId}
+            path={relativePath}
+            captureTarget={() => {
+              const editor = editorRef.current;
+              return editor && editor.getEditState()
+                ? captureFileDictationTarget(editor, () => editorRef.current)
+                : null;
+            }}
+          />
+        ) : null}
         <Virtualizer
           className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
           config={{
