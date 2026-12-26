@@ -5,6 +5,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -185,6 +186,10 @@ export class ElectronUpdater extends Context.Service<
   ElectronUpdater,
   {
     readonly setFeedURL: (options: ElectronUpdaterFeedUrl) => Effect.Effect<void>;
+    readonly authorizePrivateFeed: (options: {
+      readonly feed: URL;
+      readonly token: Redacted.Redacted<string>;
+    }) => Effect.Effect<void, never, Scope.Scope>;
     readonly setAutoDownload: (value: boolean) => Effect.Effect<void>;
     readonly setAutoInstallOnAppQuit: (value: boolean) => Effect.Effect<void>;
     readonly setChannel: (channel: string) => Effect.Effect<void>;
@@ -281,6 +286,32 @@ export const make = ElectronUpdater.of({
       return Effect.void;
     });
   }),
+  authorizePrivateFeed: Effect.fn("ElectronUpdater.authorizePrivateFeed")(({ feed, token }) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const requests = autoUpdater.netSession.webRequest;
+        const directory = feed.pathname.endsWith("/") ? feed.pathname : `${feed.pathname}/`;
+        // Attach the secret inside the updater's own session. It stays out of request options
+        // and is scoped again for each redirect or absolute artifact URL from the manifest.
+        const authorization = `Bearer ${Redacted.value(token)}`;
+        requests.onBeforeSendHeaders(({ url: requestUrl, requestHeaders }, callback) => {
+          const url = URL.parse(requestUrl);
+          if (url?.origin === feed.origin && url.pathname.startsWith(directory)) {
+            callback({ requestHeaders: { ...requestHeaders, Authorization: authorization } });
+            return;
+          }
+          const inherited = Object.keys(requestHeaders).find(
+            (name) =>
+              name.toLowerCase() === "authorization" && requestHeaders[name] === authorization,
+          );
+          if (inherited !== undefined) delete requestHeaders[inherited];
+          callback(inherited === undefined ? {} : { requestHeaders });
+        });
+        return requests;
+      }),
+      (requests) => Effect.sync(() => requests.onBeforeSendHeaders(null)),
+    ).pipe(Effect.asVoid),
+  ),
   setAutoDownload: Effect.fn("ElectronUpdater.setAutoDownload")(function (value) {
     return Effect.suspend(() => {
       autoUpdater.autoDownload = value;

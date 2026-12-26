@@ -5,6 +5,11 @@ name: Swarm Galaxy desktop
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: "Platforms to package"
+        type: choice
+        default: both
+        options: [both, linux, win]
       version:
         description: "Stable x.y.z version for an update-enabled candidate. Leave blank for an unsigned preview."
         type: string
@@ -20,18 +25,12 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.platform }} x64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'win' && 'windows-2025' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: win
-            target: nsis
-            runner: windows-2025
-          - platform: linux
-            target: AppImage
-            runner: ubuntu-24.04
+        platform: ${{ fromJSON(inputs.platform == 'linux' && '["linux"]' || inputs.platform == 'win' && '["win"]' || '["win","linux"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -90,7 +89,7 @@ jobs:
           fi
           node scripts/build-desktop-artifact.ts \
             --platform "${{ matrix.platform }}" \
-            --target "${{ matrix.target }}" \
+            --target "${{ matrix.platform == 'win' && 'nsis' || 'AppImage' }}" \
             --arch x64 \
             --build-version "$BUILD_VERSION" \
             --verbose "${args[@]}"
