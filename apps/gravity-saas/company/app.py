@@ -14,6 +14,7 @@ from flask import (
     Flask, abort, redirect, render_template, request, send_file, session, url_for,
 )
 
+from .reviews import register_reviews
 from .identity import LocalIdentity, Supabase, email_address
 from .store import Database, create_company, event, invite, new_id, now
 
@@ -58,6 +59,10 @@ def create_app(db, identity, origin, secret, *, local=False):
         if request.host != parsed.netloc:
             abort(400)
         if request.method == "POST":
+            if request.endpoint == "reviews.start_upload":
+                request.max_form_parts = 12
+            if request.endpoint == "reviews.upload_action" and request.view_args.get("action") == "chunk":
+                request.max_form_memory_size = 100_000
             expected = session.get("csrf", "")
             if request.headers.get("Origin") != origin or not expected:
                 abort(403)
@@ -66,10 +71,13 @@ def create_app(db, identity, origin, secret, *, local=False):
 
     @app.after_request
     def response_headers(response):
+        gallery_policy = ""
+        if request.blueprint == "reviews":
+            gallery_policy = "script-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; "
         response.headers.update({
             "Cache-Control": "private, no-store",
             "Content-Security-Policy": "default-src 'none'; style-src 'self'; "
-            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            + gallery_policy + "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "same-origin",
         })
@@ -298,6 +306,7 @@ def create_app(db, identity, origin, secret, *, local=False):
         }
         return page("error", error.code, error=messages[error.code])
 
+    register_reviews(app, db, membership)
     return app
 
 

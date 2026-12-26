@@ -4,7 +4,7 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
-SCHEMA = Path(__file__).with_name("001.sql")
+SCHEMAS = ("001.sql", "002-reviews.sql")
 
 
 def now():
@@ -45,9 +45,10 @@ class Database:
         with self.transaction() as query:
             if not self.local:
                 query("SELECT pg_advisory_xact_lock(27001)")
-            for statement in SCHEMA.read_text(encoding="utf-8").split(";"):
-                if statement.strip():
-                    query(statement)
+            for schema in SCHEMAS:
+                for statement in Path(__file__).with_name(schema).read_text(encoding="utf-8").split(";"):
+                    if statement.strip():
+                        query(statement)
 
     def run_job(self):
         with self.transaction() as query:

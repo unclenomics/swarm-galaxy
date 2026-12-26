@@ -1,0 +1,211 @@
+{% if view == 'reviews' %}
+<nav class="gallery-crumb" aria-label="Breadcrumb"><a href="{{ url_for('workspace', company=company) }}">{{ member.name }}</a> <span aria-hidden="true">/</span> Review</nav>
+<header class="gallery-heading"><h1>Review</h1><p>Private product evidence and decisions from {{ member.name }}.</p></header>
+<div class="review-index">
+  <section class="panel">
+    <h2>Review galleries</h2>
+    {% for review in sets %}
+    <a class="workspace-card" href="{{ url_for('reviews.gallery', company=company, ticket=review.ticket) }}">
+      <span>{{ review.ticket }} · {{ review.outcome or 'Awaiting review' }}</span><strong>{{ review.title }}</strong>
+    </a>
+    {% else %}<p>No review galleries yet.</p>{% endfor %}
+  </section>
+  {% if member.role != 'viewer' %}
+  <section class="panel">
+    <h2>Start a review</h2>
+    <form method="post" action="{{ url_for('reviews.create', company=company) }}">
+      {{ token() }}
+      <label>Title <input name="title" maxlength="120" required></label>
+      <label>Ticket ID <input name="ticket" placeholder="PRODUCT-42" maxlength="30" required></label>
+      <label>Source ticket link <input name="source" type="url" placeholder="https://" maxlength="500" required></label>
+      <label>Git revision <input name="revision" pattern="[0-9a-f]{7,64}" maxlength="64" required></label>
+      <button class="primary">Create gallery</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% else %}
+{% macro media(asset, mark=false) %}
+  {% if asset.kind == 'clip' %}
+    <video controls playsinline preload="metadata" aria-label="{{ asset.caption }}" src="{{ url_for('reviews.media', company=company, ticket=item.ticket, asset=asset.id) }}"></video>
+  {% else %}
+    <div class="image-wrap{% if mark %} pin-surface{% endif %}">
+      <img alt="{{ asset.caption }}" src="{{ url_for('reviews.media', company=company, ticket=item.ticket, asset=asset.id) }}" draggable="false">
+      {% if mark %}
+        {% for pin_id, pin in comments.items() %}
+          <a href="#pin-{{ pin_id }}" class="image-pin" data-x="{{ pin.x }}" data-y="{{ pin.y }}" aria-label="Read pin {{ loop.index }}">{{ loop.index }}</a>
+        {% endfor %}
+        <span class="image-pin pin-draft" hidden aria-hidden="true">+</span>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endmacro %}
+<nav class="gallery-crumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('workspace', company=company) }}">{{ member.name }}</a>
+  <span aria-hidden="true">/</span><a href="{{ url_for('reviews.index', company=company) }}">Review</a>
+  <span aria-hidden="true">/</span><span>{{ item.ticket }}</span>
+</nav>
+<header class="gallery-heading">
+  <div>
+    <h1>{{ item.title }}</h1>
+    <p><a href="{{ item.source }}" rel="noreferrer">Source ticket {{ item.ticket }}</a> <span aria-hidden="true">·</span>
+      <code title="{{ version.revision }}">{{ version.revision[:12] }}</code> <span aria-hidden="true">·</span>
+      Evidence v{{ version.generation }}
+    </p>
+  </div>
+  <div class="gallery-status">
+    <span class="badge{% if version.outcome == 'Approved' %} approved{% endif %}">{{ version.outcome or 'Awaiting review' }}</span>
+    {% if not editor %}<span class="badge">Viewer only</span>{% endif %}
+  </div>
+</header>
+{% if not latest %}
+<div class="notice version-note">You’re viewing an earlier version. Its decision applies only to this evidence.
+  <a href="{{ url_for('reviews.gallery', company=company, ticket=item.ticket) }}">Open current version</a>
+</div>
+{% endif %}
+{% if version.outcome %}
+<p class="decision-record">{{ version.outcome }} by {{ version.author }}{% if version.note %} · {{ version.note }}{% endif %}</p>
+{% endif %}
+<div id="gallery" data-upload="{{ url_for('reviews.start_upload', company=company, ticket=item.ticket) }}" data-csrf="{{ csrf() }}" data-base="{{ item.generation }}">
+  <div class="gallery-tools">
+    <form method="get" class="version-form">
+      {% if active %}<input type="hidden" name="asset" value="{{ active.id }}">{% endif %}
+      <label>Version
+        <select name="v">
+          {% for entry in versions %}<option value="{{ entry.generation }}"{% if entry.generation == version.generation %} selected{% endif %}>v{{ entry.generation }} · {{ entry.revision[:12] }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Compare with
+        <select name="compare">
+          <option value="">Off</option>
+          {% for entry in versions if entry.generation != version.generation %}<option value="{{ entry.generation }}"{% if baseline and entry.generation == baseline.generation %} selected{% endif %}>v{{ entry.generation }} · {{ entry.revision[:12] }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if not baseline and active %}
+      <label>Side by side
+        <select name="side"><option value="">Off</option>
+          {% for asset in assets if asset.id != active.id and asset.kind != 'clip' %}<option value="{{ asset.id }}"{% if side and side.id == asset.id %} selected{% endif %}>{{ asset.position }}. {{ asset.caption }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <button>Show evidence</button>
+    </form>
+    {% if editor and latest %}<a class="attach-link" href="#attach">Attach evidence ↓</a>{% endif %}
+  </div>
+  <div id="gallery-message" class="notice" role="status" tabindex="-1" hidden></div>
+  {% if active %}
+  <div class="review-stage">
+    <section class="stage panel" aria-label="Selected evidence">
+      <header class="stage-head">
+        <div>
+          <span class="eyeline">{{ 'Clip' if active.kind == 'clip' else 'Detail crop' if active.kind == 'detail' else 'Full screen' }} · {{ active.device }}</span>
+          <h2>{{ active.caption }}</h2>
+        </div>
+        <div class="stage-actions">
+          {% if active.sample %}<span class="badge">Sample data</span>{% endif %}
+          {% if active.kind != 'clip' %}
+          <button type="button" id="zoom" aria-pressed="false">Zoom in</button>
+          {% if editor %}<button type="button" id="pin-mode" aria-pressed="false">Place pin</button>{% endif %}
+          {% endif %}
+        </div>
+      </header>
+      <div class="media-grid{% if baseline or side %} comparison{% endif %}">
+        <figure class="preview-pane">
+          {% if baseline or side %}<figcaption>Selected · v{{ version.generation }}</figcaption>{% endif %}
+          <div class="media-scroll" tabindex="0" aria-label="Selected media">{{ media(active, true) }}</div>
+        </figure>
+        {% if baseline or side %}
+        <figure class="preview-pane">
+          <figcaption>{{ ('Comparison · v' ~ baseline.generation) if baseline else side.caption }}{% if side and side.sample %} · Sample data{% endif %}</figcaption>
+          {% if side %}<div class="media-scroll" tabindex="0" aria-label="Comparison media">{{ media(side) }}</div>
+          {% else %}<p>No attachment occupied this position in the selected version.</p>{% endif %}
+        </figure>
+        {% endif %}
+      </div>
+      <nav class="contact-sheet" aria-label="Ordered evidence">
+        {% for asset in assets %}
+        <a data-evidence href="{{ url_for('reviews.gallery', company=company, ticket=item.ticket, v=(none if latest else version.generation), asset=asset.id, compare=(baseline.generation if baseline else none)) }}"
+           {% if asset.id == active.id %}aria-current="true"{% endif %}>
+          {% if asset.kind != 'clip' %}<img loading="lazy" alt="" src="{{ url_for('reviews.media', company=company, ticket=item.ticket, asset=asset.id, thumb=1) }}">
+          {% else %}<span class="clip-thumb" aria-hidden="true">▶</span>{% endif %}
+          <span>{{ asset.position }} · {{ asset.caption }}</span>
+        </a>
+        {% endfor %}
+      </nav>
+    </section>
+    <aside class="panel discussion" aria-label="Review discussion">
+      <h2>Discussion <span>{{ comments|length }}</span></h2>
+      {% if active.kind == 'clip' %}<p>Open a screenshot to see or leave a pin.</p>
+      {% else %}
+        {% for pin_id, pin in comments.items() %}
+        <article class="thread" id="pin-{{ pin_id }}" tabindex="-1">
+          <h3>Pin {{ loop.index }}</h3>
+          {% for post in pin.entries %}<p><strong>{{ post.author }}</strong><br>{{ post.body }}</p>{% endfor %}
+          {% if editor %}
+          <details><summary>Reply</summary>
+            <form data-json method="post" action="{{ url_for('reviews.comment', company=company, ticket=item.ticket, asset=active.id) }}">
+              {{ token() }}<input type="hidden" name="pin" value="{{ pin_id }}">
+              <label>Reply <textarea name="comment" required maxlength="1000"></textarea></label><button>Post reply</button>
+            </form>
+          </details>
+          {% endif %}
+        </article>
+        {% else %}<p>No pins on this attachment.</p>{% endfor %}
+        {% if editor %}
+        <form id="pin-form" data-json method="post" action="{{ url_for('reviews.comment', company=company, ticket=item.ticket, asset=active.id) }}" hidden>
+          {{ token() }}
+          <div class="pin-coordinates">
+            <label>Across (%) <input name="x" type="number" min="0" max="100" step="0.1" value="50" required></label>
+            <label>Down (%) <input name="y" type="number" min="0" max="100" step="0.1" value="50" required></label>
+          </div>
+          <label>Correction <textarea name="comment" required maxlength="1000"></textarea></label><button>Post pin</button>
+        </form>
+        {% endif %}
+      {% endif %}
+      {% if editor and latest and not version.outcome %}
+      <form class="decision" data-json method="post" action="{{ url_for('reviews.decision', company=company, ticket=item.ticket) }}">
+        {{ token() }}<input type="hidden" name="base" value="{{ version.generation }}">
+        <h3>Decision for v{{ version.generation }}</h3>
+        <label>Decision note <textarea name="note" maxlength="500"></textarea></label>
+        <div class="decision-actions">
+          <button class="primary" name="outcome" value="Approved">Approve</button>
+          <button name="outcome" value="Changes requested">Send back</button>
+        </div>
+      </form>
+      {% endif %}
+    </aside>
+  </div>
+  {% else %}
+  <section class="panel"><h2>No evidence attached</h2><p>Attachments will appear here in the order they’re added.</p></section>
+  {% endif %}
+
+  {% if editor and latest %}
+  <details class="panel attachment" id="attach"{% if not active or uploads %} open{% endif %}>
+    <summary>Attach evidence</summary>
+    <div id="upload-message" role="status" tabindex="-1" hidden></div>
+    {% for upload in uploads %}
+    <form class="upload-draft" data-upload-id="{{ upload.id }}">
+      <p><strong>{{ upload.caption }}</strong> · {{ '{:,}'.format(upload.received) }} of {{ '{:,}'.format(upload.size) }} bytes saved</p>
+      {% if upload.base == item.generation %}
+      <label>Reselect original file <input name="file" type="file"></label>
+      <button type="submit">Resume upload</button>
+      {% else %}<p>A newer version is open. Discard this draft before uploading it again.</p>{% endif %}
+      <button type="button" data-discard>Discard draft</button>
+    </form>
+    {% endfor %}
+    <form id="upload-form">
+      <div class="attachment-fields">
+        <label>Caption <input name="caption" required maxlength="200"></label>
+        <label>Device <input name="device" required maxlength="80" placeholder="Desktop · 1440 × 900"></label>
+        <label>Git revision <input name="revision" required maxlength="64" pattern="[0-9a-f]{7,64}" value="{{ version.revision }}"></label>
+        <label>Evidence type <select name="kind"><option value="screen">Full screen</option><option value="detail">Detail crop</option><option value="clip">MP4 clip</option></select></label>
+        <label>Replace attachment <select name="replace"><option value="">Add at end</option>{% for asset in assets %}<option value="{{ asset.id }}">{{ asset.position }}. {{ asset.caption }}</option>{% endfor %}</select></label>
+        <label>Evidence file <input name="file" type="file" required accept="image/png,image/jpeg,image/webp,video/mp4"></label>
+      </div>
+      <label class="sample-field"><input name="sample" type="checkbox"> Sample data</label>
+      <div class="decision-actions"><button class="primary">Upload and attach</button><button type="button" id="pause-upload" disabled>Pause upload</button></div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
