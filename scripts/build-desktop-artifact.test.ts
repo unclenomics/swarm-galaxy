@@ -393,6 +393,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("keeps prepared server cache files out of the Windows installer", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "0.0.33-preview.1",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.notProperty(config, "afterPack");
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>
