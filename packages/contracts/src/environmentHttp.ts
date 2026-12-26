@@ -75,6 +75,10 @@ import {
   AuthSessionId,
   ForwardCompatibleOptional,
   ThreadId,
+  RunId,
+  RunAttemptId,
+  EnvironmentId,
+  ProjectId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
@@ -194,6 +198,8 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "project_mutation_failed",
   "orchestration_snapshot_failed",
   "orchestration_thread_snapshot_failed",
+  "provider_request_evidence_failed",
+  "provider_request_evidence_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
   "preview_open_failed",
@@ -747,6 +753,64 @@ const EnvironmentOrchestrationThreadHistoryErrors = [
   EnvironmentInternalError,
 ] as const;
 
+export const ProviderRequestEvidenceOperation = Schema.Literals([
+  "claude.query.open",
+  "claude.query.offer",
+  "claude.query.steer",
+  "codex.turn/start",
+  "codex.turn/steer",
+  "codex.thread/compact/start",
+  "codex.thread/inject_items",
+]);
+
+export const ProviderRequestEvidenceSource = Schema.Literals([
+  "message",
+  "t3-query-instructions",
+  "t3-additional-context",
+  "t3-history",
+]);
+
+export const ProviderInstructionSourceReport = Schema.Struct({
+  operation: Schema.Literals(["thread/start", "thread/resume", "thread/fork"]),
+  observedAtEpochMs: Schema.Number,
+  names: Schema.Array(Schema.Literals(["AGENTS.md", "AGENTS.override.md", "other"])),
+  omitted: Schema.Number,
+});
+
+export const ProviderRequestEvidenceV1 = Schema.Struct({
+  version: Schema.Literal(1),
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  threadId: ThreadId,
+  runId: RunId,
+  attemptId: RunAttemptId,
+  turnOrdinal: Schema.Number,
+  captureId: Schema.String,
+  capturedAtEpochMs: Schema.Number,
+  parent: Schema.NullOr(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })),
+  driver: Schema.String,
+  mode: Schema.Literals(["prompt", "resume", "compact", "steer"]),
+  status: Schema.Literals(["adapter-returned", "failed", "interrupted", "pending"]),
+  coverage: Schema.Literals(["adapter-boundary", "unavailable"]),
+  downstream: Schema.Literal("unknown"),
+  observations: Schema.Array(
+    Schema.Struct({
+      operation: ProviderRequestEvidenceOperation,
+      attachmentCount: Schema.Number,
+      providerReportedSources: Schema.optional(ProviderInstructionSourceReport),
+      text: Schema.Array(
+        Schema.Struct({
+          source: ProviderRequestEvidenceSource,
+          utf8Bytes: Schema.Number,
+          fingerprint: Schema.NullOr(Schema.String),
+          references: Schema.Array(Schema.Literals(["AGENTS.md", "CLAUDE.md", "assignments.md"])),
+        }),
+      ),
+    }),
+  ),
+  observationsOmitted: Schema.Number,
+});
+
 class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
   .add(
     HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
@@ -763,6 +827,17 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
       success: OrchestrationV2ThreadDetailSnapshot,
       error: EnvironmentOrchestrationThreadSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "providerRequestEvidence",
+      "/api/orchestration/threads/:threadId/runs/:runId/request-evidence",
+      {
+        params: Schema.Struct({ threadId: ThreadId, runId: RunId }),
+        success: Schema.Array(ProviderRequestEvidenceV1),
+        error: EnvironmentOrchestrationThreadSnapshotErrors,
+      },
+    ).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
     HttpApiEndpoint.get("threadTranscript", "/api/orchestration/threads/:threadId/transcript", {

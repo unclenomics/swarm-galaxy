@@ -63,6 +63,12 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  assertNoFixtureMarkers,
+  fingerprint,
+  makeRequestEvidenceFixture,
+  testEvidence,
+} from "../../../testkit/requestEvidenceFixture.ts";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { mcpAppFromToolItem, toolOutputImages } from "@t3tools/shared/toolOutput";
@@ -208,6 +214,7 @@ interface ClaudeHarnessOptions {
 }
 
 interface ClaudeTurnOptions {
+  readonly requestEvidence?: ProviderAdapter.ProviderAdapterRequestEvidence;
   readonly attemptId?: RunAttemptId;
   readonly runId?: RunId;
   readonly providerTurnOrdinal?: number;
@@ -352,6 +359,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
           ? {}
           : { nativeThreadHasTurns: opts.nativeThreadHasTurns }),
         ...(opts.appContext === undefined ? {} : { appContext: opts.appContext }),
+        ...(opts.requestEvidence === undefined ? {} : { requestEvidence: opts.requestEvidence }),
         ...(opts.inlineContextLength === undefined
           ? {}
           : { inlineContextLength: opts.inlineContextLength }),
@@ -463,6 +471,39 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
 });
 
 type ClaudeHarness = Effect.Success<ReturnType<typeof makeClaudeHarness>>;
+
+it.effect("records Claude's SDK boundary without changing its request", () =>
+  Effect.gen(function* () {
+    const cwd = yield* makeRequestEvidenceFixture();
+    const plain = yield* makeClaudeHarness();
+    const traced = yield* makeClaudeHarness();
+    const recorder = testEvidence("claude");
+    const prompt = "Read assignments.md if needed. Claude prompt marker BLUE-ARROW-185.";
+    yield* plain.startTurn(prompt, { runtimePolicy: { cwd } });
+    yield* traced.startTurn(prompt, { runtimePolicy: { cwd }, requestEvidence: recorder });
+    const plainOffer = plain.claude.offers()[0];
+    const tracedOffer = traced.claude.offers()[0];
+    assert.deepEqual({ ...plainOffer, uuid: undefined }, { ...tracedOffer, uuid: undefined });
+    const content = tracedOffer?.message.content;
+    if (typeof content !== "string") throw new Error("Expected the SDK prompt to be a text block");
+    assert.include(content, prompt);
+    const record = recorder.snapshot("adapter-returned");
+    assert.equal(record.downstream, "unknown");
+    assert.deepEqual(record.observations.at(-1), {
+      operation: "claude.query.offer",
+      attachmentCount: 0,
+      text: [
+        {
+          source: "message",
+          utf8Bytes: Buffer.byteLength(content),
+          fingerprint: fingerprint(content),
+          references: ["assignments.md"],
+        },
+      ],
+    });
+    assertNoFixtureMarkers(tracedOffer);
+  }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+);
 
 const yieldTicks = (ticks: number): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -3191,7 +3232,9 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
           path.join(resumed.attachmentsDir, attachmentRelativePath(image)!),
           Buffer.alloc(image.sizeBytes, 1),
         );
+        const evidence = testEvidence("claude");
         yield* resumed.startTurn("Read the PDF and both images.", {
+          requestEvidence: evidence,
           providerThread,
           attachments: outcome === "fork-bytes" ? [image, image] : [document, image, image],
           nativeThreadHasTurns: true,
@@ -3201,8 +3244,14 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
           outcome === "fork-bytes" ? "forked-native-session" : NATIVE_SESSION,
         );
         const content = resumed.claude.offers()[0]?.message.content;
-        assert.isArray(content);
-        if (!Array.isArray(content)) return;
+        if (!Array.isArray(content)) throw new Error("Expected resumed SDK content blocks");
+        const resumeRecord = evidence.snapshot("adapter-returned");
+        assert.equal(resumeRecord.downstream, "unknown");
+        assert.equal(resumeRecord.observations[0]?.operation, "claude.query.open");
+        assert.deepEqual(
+          resumeRecord.observations.at(-1)?.text.map((block) => block.fingerprint),
+          content.flatMap((block) => (block.type === "text" ? [fingerprint(block.text)] : [])),
+        );
         const native = outcome === "compacted";
         assert.equal(content.filter((b) => b.type === "document").length, native ? 1 : 0);
         assert.equal(content.filter((b) => b.type === "image").length, native ? 2 : 0);

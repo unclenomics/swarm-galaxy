@@ -1,4 +1,10 @@
 import * as Path from "effect/Path";
+import {
+  assertNoFixtureMarkers,
+  fingerprint,
+  makeRequestEvidenceFixture,
+  testEvidence,
+} from "../../../testkit/requestEvidenceFixture.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -985,6 +991,62 @@ describe("CodexAdapter session lifecycle & initialize", () => {
 });
 
 describe("CodexAdapter model, approvals, MCP & steering", () => {
+  it.effect("records Codex handoff text without changing turn/start", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeRequestEvidenceFixture();
+      const plain = yield* openCodexHarness();
+      const traced = yield* openCodexHarness({
+        client: {
+          onRequest: (method, _params, _controller, fallback) =>
+            method === "thread/start" || method === "thread/resume"
+              ? fallback().pipe(
+                  Effect.map((response) => ({
+                    ...(response as Record<string, unknown>),
+                    instructionSources: [
+                      `${cwd}/AGENTS.md`,
+                      "C:\\private-fixture\\AGENTS.override.md",
+                    ],
+                  })),
+                )
+              : fallback(),
+        },
+      });
+      const recorder = testEvidence("codex");
+      const prompt = "Read assignments.md if needed. Codex prompt marker COPPER-BIRD-185.";
+      const runtimePolicy = { cwd };
+      yield* (yield* plain.thread.startTurn(prompt, { runtimePolicy })).awaitTerminal();
+      yield* (yield* traced.thread.startTurn(prompt, {
+        runtimePolicy,
+        requestEvidence: recorder,
+      })).awaitTerminal();
+      const plainRequest = plain.controller
+        .requests()
+        .find((request) => request.method === "turn/start");
+      const tracedRequest = traced.controller
+        .requests()
+        .find((request) => request.method === "turn/start");
+      assert.isDefined(plainRequest);
+      assert.isDefined(tracedRequest);
+      assert.deepEqual(tracedRequest.params, plainRequest.params);
+      assertNoFixtureMarkers(tracedRequest.params);
+      const record = recorder.snapshot("adapter-returned");
+      assert.equal(record.downstream, "unknown");
+      const sourceReport = record.observations.at(-1)?.providerReportedSources;
+      assert.deepEqual(sourceReport?.names, ["AGENTS.md", "AGENTS.override.md"]);
+      assert.notInclude(JSON.stringify(record), "private-fixture");
+      assert.deepEqual(
+        traced.controller.requests().map(({ method }) => method),
+        plain.controller.requests().map(({ method }) => method),
+      );
+      assert.deepEqual(record.observations.at(-1)?.text.at(-1), {
+        source: "message",
+        utf8Bytes: Buffer.byteLength(prompt),
+        fingerprint: fingerprint(prompt),
+        references: ["assignments.md"],
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #53556 a resume that moves a thread to another model sends no thread/settings/updated
   it.effect("records the model Codex resumed the thread on over an older settings update", () =>
     Effect.gen(function* () {
@@ -1504,14 +1566,33 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         });
         const turn = yield* thread.startTurn("Work.");
         yield* turn.awaitStarted();
-        yield* turn.steer("Hurry up.", {
+        const evidence = testEvidence("codex");
+        const laterResult = "Later tool result RUBY-SPOON-185";
+        yield* turn.steer(laterResult, {
+          requestEvidence: evidence,
           modelSelection: {
             ...CODEX_TEST_MODEL_SELECTION,
             options: [{ id: "serviceTier", value: "fast" }],
           },
         });
         assert.equal((yield* turn.awaitTerminal()).status, "completed");
-        assert.isTrue(controller.requests().some((request) => request.method === "turn/steer"));
+        const first = controller.requests().find((request) => request.method === "turn/start");
+        const steer = controller.requests().find((request) => request.method === "turn/steer");
+        assert.isDefined(steer);
+        assert.notInclude(JSON.stringify(first?.params), laterResult);
+        assert.include(JSON.stringify(steer.params), laterResult);
+        assert.deepEqual(evidence.snapshot("adapter-returned").observations[0], {
+          operation: "codex.turn/steer",
+          attachmentCount: 0,
+          text: [
+            {
+              source: "message",
+              utf8Bytes: Buffer.byteLength(laterResult),
+              fingerprint: fingerprint(laterResult),
+              references: [],
+            },
+          ],
+        });
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
@@ -2755,7 +2836,12 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           },
         },
       });
-      const turn = yield* thread.compact("/compact");
+      const evidence = testEvidence("codex");
+      const turn = yield* thread.compact("/compact", { requestEvidence: evidence });
+      assert.deepEqual(evidence.snapshot("adapter-returned").observations, [
+        { operation: "codex.thread/compact/start", text: [], attachmentCount: 0 },
+      ]);
+      assert.equal(evidence.snapshot("adapter-returned").downstream, "unknown");
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
       const items = harness
         .eventsOf("turn_item.updated")
@@ -3892,6 +3978,29 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
 });
 
 describe("CodexAdapter retries, failure classification, reasoning & media", () => {
+  it.effect("captures the attempted Codex request even when the native send fails", () =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openCodexHarness({
+        client: {
+          onRequest: (method, _params, _controller, fallback) =>
+            method === "turn/start"
+              ? Effect.fail(codexRpcError(method, -32602, "Fixture rejected this turn"))
+              : fallback(),
+        },
+      });
+      const evidence = testEvidence("codex");
+      const prompt = "FAILED-TURN-MARKER-185";
+      const exit = yield* thread.startTurn(prompt, { requestEvidence: evidence }).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(exit));
+      const request = controller.requests().find(({ method }) => method === "turn/start");
+      assert.include(JSON.stringify(request?.params), prompt);
+      assert.equal(
+        evidence.snapshot("failed").observations[0]?.text.at(-1)?.fingerprint,
+        fingerprint(prompt),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   const capacityError = {
     message: "Selected model is at capacity. Please try a different model.",
     codexErrorInfo: "serverOverloaded",

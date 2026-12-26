@@ -665,7 +665,20 @@ export interface ProviderAdapterEnsureThreadInput {
   readonly forceNewNativeThread?: boolean;
 }
 
+export interface ProviderAdapterRequestEvidence {
+  readonly observe: (
+    operation: (typeof import("@t3tools/contracts/environmentHttp").ProviderRequestEvidenceOperation)["Type"],
+    blocks: ReadonlyArray<{
+      readonly source: (typeof import("@t3tools/contracts/environmentHttp").ProviderRequestEvidenceSource)["Type"];
+      readonly text: string;
+    }>,
+    attachmentCount: number,
+    providerReportedSources?: (typeof import("@t3tools/contracts/environmentHttp").ProviderInstructionSourceReport)["Type"],
+  ) => void;
+}
+
 export interface ProviderAdapterTurnInput {
+  readonly requestEvidence?: ProviderAdapterRequestEvidence;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
@@ -719,6 +732,7 @@ export function resumeTurnInput(input: ProviderAdapterResumeTurnInput): Provider
 }
 
 export interface ProviderAdapterSteerInput {
+  readonly requestEvidence?: ProviderAdapterRequestEvidence;
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly providerThread: OrchestrationV2ProviderThread;
@@ -983,6 +997,7 @@ export interface ProviderAdapterSessionRuntime {
   /** False means the native protocol explicitly does not support history injection. */
   readonly injectHistory?: (
     input: ProviderAdapterHistoricalContext & {
+      readonly requestEvidence?: ProviderAdapterRequestEvidence;
       readonly providerThread: OrchestrationV2ProviderThread;
     },
   ) => Effect.Effect<boolean, ProviderAdapterError>;
