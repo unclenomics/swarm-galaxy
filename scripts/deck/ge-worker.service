@@ -1,0 +1,14 @@
+[Unit]
+Description=Gravity Engine native worker for the Deck session
+After=graphical-session.target steam-launcher.service
+PartOf=graphical-session.target
+BindsTo=graphical-session.target
+
+[Service]
+ExecStart=%h/galaxy/bin/ge_worker_launch.sh
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=graphical-session.target

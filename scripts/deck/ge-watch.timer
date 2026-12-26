@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for native Deck web bundle updates
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=180s
+
+[Install]
+WantedBy=timers.target

@@ -67,7 +67,7 @@ const make = Effect.gen(function* () {
         if (!resolved.startsWith(assetDirectory + path.sep)) return undefined;
         const info = yield* fileSystem.stat(resolved);
         if (info.type !== "File") return undefined;
-        return `${Option.getOrUndefined(info.mtime)?.getTime()}:${info.size}`;
+        return `${Option.getOrUndefined(info.ino)}:${Option.getOrUndefined(info.mtime)?.getTime()}:${info.size}`;
       }).pipe(Effect.orElseSucceed(() => undefined));
       let loadedVersion = yield* indexVersion;
       if (loadedVersion === undefined) return;

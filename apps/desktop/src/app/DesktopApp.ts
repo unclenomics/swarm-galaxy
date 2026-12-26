@@ -20,6 +20,7 @@ import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
 import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
+import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
@@ -209,9 +210,22 @@ const startLocalBackend = Effect.gen(function* () {
   yield* logBootstrapInfo("bootstrap start");
 
   const settings = yield* desktopSettings.get;
+  const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+  const processEnvironment = yield* HostProcess.Environment;
+  const home = yield* HostProcess.HomeDirectory;
+  const useDeckBundle =
+    environment.platform === "linux" &&
+    environment.isPackaged &&
+    processEnvironment.SteamAppId === "3687743182" &&
+    settings.customFrontend !== null &&
+    "directory" in settings.customFrontend &&
+    settings.customFrontend.directory ===
+      environment.path.join(home, "galaxy", "ge-webapp", "dist");
+  if (useDeckBundle) yield* frontend.start;
+
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
   yield* electronProtocol.registerDesktopProtocol({
-    custom: () => undefined,
+    custom: useDeckBundle ? frontend.current : () => undefined,
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     ...(environment.isDevelopment
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }

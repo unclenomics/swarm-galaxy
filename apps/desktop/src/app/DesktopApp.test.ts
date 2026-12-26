@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -93,6 +94,7 @@ interface StubbedDesktop {
   readonly flushRendererHistory?: Effect.Effect<void>;
   readonly tokenRequested?: Deferred.Deferred<void>;
   readonly activationStarted?: Deferred.Deferred<void>;
+  readonly customFrontend?: DesktopAppSettings.CustomFrontend;
 }
 
 const runStubbedDesktop = (stub: StubbedDesktop) =>
@@ -137,6 +139,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           get: Effect.succeed({
             localEnvironmentEnabled: stub.localEnvironmentEnabled,
             serverExposureMode: "local-only",
+            customFrontend: stub.customFrontend ?? null,
           }),
         } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
         Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
@@ -164,8 +167,9 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
       )
       .pipe(
         Effect.provideService(ElectronProtocol.ElectronProtocol, {
-          registerDesktopProtocol: () => Effect.void,
-        } as unknown as ElectronProtocol.ElectronProtocol["Service"]),
+          registerDesktopProtocol: (input) =>
+            input.custom() ? stub.record("custom bundle registered") : Effect.void,
+        }),
         Effect.provideService(DesktopLegacyLocalStorage.DesktopLegacyLocalStorage, {
           load: () => Effect.void,
         } as unknown as DesktopLegacyLocalStorage.DesktopLegacyLocalStorage["Service"]),
@@ -210,8 +214,8 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
       Effect.provide(
         Layer.mergeAll(
           Layer.mock(DesktopCustomFrontend.DesktopCustomFrontend, {
-            current: () => undefined,
-            start: Effect.void,
+            current: () => ({ assetDirectory: "/fixture/bundle" }),
+            start: stub.record("custom bundle started"),
           }),
           Layer.mock(BrowserImport.BrowserImport, {}),
           Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
@@ -343,6 +347,50 @@ it.effect.each([false])(
       assert.isTrue(yield* shutdown.isComplete);
       assert.isTrue(yield* Deferred.isDone(registrationStopped));
     }).pipe(Effect.provide(DesktopShutdown.layer)),
+);
+
+it.effect("only starts the local bundle for the configured Steam Deck shortcut", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = "/fixture/deck";
+    const directory = path.join(home, "galaxy", "ge-webapp", "dist");
+    const cases = [
+      { steamAppId: "3687743182", customFrontend: { directory }, expected: true },
+      { steamAppId: undefined, customFrontend: { directory }, expected: false },
+      {
+        steamAppId: "3687743182",
+        customFrontend: { directory: path.join(home, "other-build") },
+        expected: false,
+      },
+    ];
+    for (const input of cases) {
+      yield* Effect.gen(function* () {
+        const windowStarted = yield* Deferred.make<void>();
+        const events: string[] = [];
+        const app = yield* runStubbedDesktop({
+          localEnvironmentEnabled: true,
+          customFrontend: input.customFrontend,
+          environment: { path },
+          fileSystem: Layer.succeed(FileSystem.FileSystem, fs),
+          record: (event) => Effect.sync(() => void events.push(event)),
+          windowStarted,
+          registerLinuxUrlHandler: Effect.void,
+        });
+        yield* Deferred.await(windowStarted);
+        assert.deepEqual(
+          events.filter((event) => event.startsWith("custom bundle")),
+          input.expected ? ["custom bundle started", "custom bundle registered"] : [],
+        );
+        yield* (yield* DesktopShutdown.DesktopShutdown).request;
+        yield* Fiber.join(app);
+      }).pipe(
+        Effect.provide(DesktopShutdown.layer),
+        Effect.provideService(HostProcess.Environment, { SteamAppId: input.steamAppId }),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect(

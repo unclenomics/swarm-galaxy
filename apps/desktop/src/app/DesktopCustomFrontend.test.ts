@@ -18,7 +18,7 @@ import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 const unused = Effect.die("unused");
 
 describe("DesktopCustomFrontend", () => {
-  it.effect("does not reload when a watched build file changes without a new index.html", () =>
+  it.effect("reloads replaced bundles and ignores unrelated file changes", () =>
     Effect.gen(function* () {
       const realFs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -30,6 +30,7 @@ describe("DesktopCustomFrontend", () => {
 
       // Windows reports an NTFS last-access update after a read as a change event.
       const events = yield* Queue.unbounded<FileSystem.WatchEvent>();
+      const replacements = yield* Queue.unbounded<FileSystem.WatchEvent>();
       const reloads = yield* Ref.make(0);
       const reloaded = yield* Queue.unbounded<void>();
       // The debounce starts its timer as it sees an event; adjusting before then wakes nothing.
@@ -45,8 +46,8 @@ describe("DesktopCustomFrontend", () => {
           Layer.mergeAll(
             Layer.succeed(FileSystem.FileSystem, {
               ...realFs,
-              watch: (watched, options) =>
-                options?.recursive ? Stream.fromQueue(events) : Stream.never,
+              watch: (_watched, options) =>
+                Stream.fromQueue(options?.recursive ? events : replacements),
             }),
             DesktopAppSettings.layerTest(),
             Layer.succeed(ElectronDialog.ElectronDialog, {
@@ -86,9 +87,23 @@ describe("DesktopCustomFrontend", () => {
           path.join(dist, "index.html"),
           "<script src=/assets/rebuilt.js>",
         );
+        yield* realFs.utimes(path.join(dist, "index.html"), 0, 0);
         yield* testClock.adjust("1 second");
         yield* Queue.take(reloaded);
         assert.strictEqual(yield* Ref.get(reloads), 2);
+
+        const staged = path.join(root, "staged");
+        const replacementIndex = path.join(staged, "index.html");
+        yield* realFs.makeDirectory(staged);
+        yield* realFs.writeFileString(replacementIndex, "<script src=/assets/updated.js>");
+        yield* realFs.utimes(replacementIndex, 0, 0);
+        yield* realFs.rename(dist, path.join(root, "previous"));
+        yield* realFs.rename(staged, dist);
+        yield* Queue.offer(replacements, { _tag: "Create", path: path.basename(dist) });
+        yield* Queue.take(timers);
+        yield* testClock.adjust("1 second");
+        yield* Queue.take(reloaded);
+        assert.strictEqual(yield* Ref.get(reloads), 3);
       }).pipe(Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
     }).pipe(Effect.provide(NodeServices.layer)),
   );

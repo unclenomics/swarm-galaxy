@@ -1,0 +1,6 @@
+[Unit]
+Description=Rebuild the native Deck web bundle from native-ge
+
+[Service]
+Type=oneshot
+ExecStart=%h/galaxy/bin/ge_watch_native.sh
