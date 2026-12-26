@@ -5,6 +5,8 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from io import BytesIO
+from hashlib import sha256
+from PIL import Image
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 import unittest
@@ -150,6 +152,85 @@ class CompanyFlow(unittest.TestCase):
                           secure=self.origin == HOSTED_ORIGIN)
         self.assertEqual(self.get(viewer, a).status_code, 401)
         return a, b, file_path
+
+    def test_gallery_recovery_and_approval_binding(self):
+        owner = self.onboard("owner@alder.example", self.alder)
+        other = self.onboard("owner@birch.example", self.birch)
+        home = f"/companies/{self.alder}"
+        self.assertEqual(self.post(owner, home + "/invitations", {
+            "email": "vera@alder.example", "role": "viewer",
+        }).status_code, 303)
+        viewer = self.onboard("vera@alder.example", self.alder)
+        path = home + "/reviews/GE-42"
+        visitor = self.app.test_client()
+        self.assertEqual(self.post(owner, home + "/reviews", {
+            "title": "Dispatch review", "ticket": "GE-42", "source": "https://tickets.example/GE-42",
+            "revision": "a" * 40,
+        }).status_code, 303)
+        self.assertEqual(self.get(visitor, path).status_code, 401)
+        self.assertEqual(self.get(other, path).status_code, 404)
+        self.assertEqual(self.post(viewer, path + "/uploads").status_code, 403)
+
+        def start(color, base, replace=""):
+            raw = BytesIO()
+            Image.new("RGB", (80, 50), color).save(raw, "PNG")
+            data = raw.getvalue()
+            digest = sha256(data).hexdigest()
+            result = self.post(owner, path + "/uploads", {
+                "base": base, "size": len(data), "digest": digest,
+                "caption": color + " dispatch view", "device": "Desktop",
+                "kind": "screen", "revision": ("a" if color == "red" else "b") * 40, "replace": replace,
+            })
+            self.assertEqual(result.status_code, 200, result.data[:300])
+            key = result.json["id"]
+            return key, data, digest, path + "/uploads/" + key
+
+        def part(route, offset, data):
+            return self.post(owner, route + "/chunk", {"offset": offset, "chunk": (BytesIO(data), "part")})
+
+        image, body, digest, route = start("red", 1)
+        self.assertEqual(part(route, 0, body[:40]).json["received"], 40)
+        self.assertEqual(part(route, 0, body[:40]).status_code, 409)
+        self.assertEqual(self.post(owner, route + "/resume", {"digest": "0" * 64}).status_code, 400)
+        self.assertEqual(self.post(viewer, route + "/resume", {"digest": digest}).status_code, 403)
+        self.assertEqual(self.post(owner, route + "/resume", {"digest": digest}).json["received"], 40)
+        self.assertEqual(self.post(owner, route + "/finish").status_code, 409)
+        self.assertEqual(part(route, 40, body[40:]).json["received"], len(body))
+        self.assertEqual(self.post(owner, route + "/finish").status_code, 200)
+        self.assertEqual(self.post(owner, route + "/finish").status_code, 200)
+
+        media = path + "/media/" + image
+        with self.get(viewer, media) as response:
+            self.assertEqual(response.data, body)
+            self.assertEqual(response.mimetype, "image/png")
+        self.assertEqual(self.get(other, media).status_code, 404)
+        self.assertEqual(self.get(visitor, media).status_code, 401)
+        self.assertEqual(self.post(viewer, media + "/comments").status_code, 403)
+        self.assertEqual(self.post(owner, media + "/comments", {
+            "x": 20, "y": 30, "comment": "Move the label.",
+        }).status_code, 200)
+        self.assertIn(b"Move the label.", self.get(viewer, path).data)
+        decision = {"base": 2, "outcome": "Approved", "note": ""}
+        self.assertEqual(self.post(viewer, path + "/decision", decision).status_code, 403)
+        self.assertEqual(self.post(owner, path + "/decision", decision).status_code, 200)
+        new_image, new_data, _, next_route = start("blue", 2, image)
+        self.assertEqual(part(next_route, 0, new_data).status_code, 200)
+        self.assertEqual(self.post(owner, next_route + "/finish").status_code, 200)
+        self.assertEqual(self.post(owner, path + "/decision", decision).status_code, 409)
+        current = self.get(owner, path + "?compare=2").data
+        self.assertIn(b"Awaiting review", current)
+        self.assertIn(b"blue dispatch view", current)
+        self.assertIn(b"red dispatch view", current)
+        self.assertIn(b"Approved", self.get(owner, path + "?v=2").data)
+        self.assertNotIn(b"Place pin", self.get(viewer, path).data)
+        self.assertIn(new_image.encode(), current)
+        second = self.login("owner@alder.example")
+        self.get(second, path)  # Initialize the fresh session's CSRF token.
+        revised = {"base": 3, "outcome": "Changes requested", "note": "Please update the label."}
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            responses = list(workers.map(lambda client: self.post(client, path + "/decision", revised), [owner, second]))
+        self.assertEqual(sorted(response.status_code for response in responses), [200, 409])
+
 
     def test_role_boundaries_worker_and_sqlite_restore(self):
         a, b, file = self.exercise()

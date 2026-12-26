@@ -26,6 +26,20 @@ fresh disposable loopback PostgreSQL database named `ge027_*` to rerun the
 same two-company isolation matrix against real Postgres. The matrix creates
 fixture companies and accounts in that database.
 
+## Review evidence
+
+Open **Review** from a company workspace. An owner or operator can start a
+gallery for a ticket, attach screenshots, detail crops and MP4 clips, and
+record decisions. Viewers can read galleries and threads. An attachment or
+replacement creates a new version of the ordered evidence, so reviewer
+decisions stay with the evidence they saw. Replaced images and their pins
+remain available in earlier versions.
+
+To recover an interrupted upload, reopen the review and select the original
+file under the saved draft. The draft is available for 24 hours after its
+last chunk. Uploads share the company database with other company data, so
+keep gallery history in its backups.
+
 ## Hosted test setup
 
 Use an existing, explicitly authorized test Fly app and dedicated Managed

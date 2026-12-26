@@ -6,6 +6,10 @@
   <title>{{ member.name if member else 'Company workspaces' }} · Gravity Engine</title>
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/company.css">
+  {% if view in ['reviews', 'gallery'] %}
+  <link rel="stylesheet" href="{{ url_for('reviews.static_asset', name='gallery.css') }}">
+  <script defer src="{{ url_for('reviews.static_asset', name='gallery.js') }}"></script>
+  {% endif %}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -27,6 +31,7 @@
     <nav aria-label="Workspace sections">
       <a href="/">Company switcher</a>
       <a href="#files">Files</a>
+      <a href="{{ url_for('reviews.index', company=company) }}">Review</a>
       {% if member.role == 'owner' %}<a href="#invitations">Invitations</a>{% endif %}
       <a href="#activity">Activity</a>
     </nav>
@@ -72,6 +77,8 @@
       {% else %}<p>No invitations are waiting for this email.</p>{% endfor %}
     </section>
   </div>
+{% elif view in ['reviews', 'gallery'] %}
+  {% include 'gallery.html' %}
 {% elif view == 'company' %}
   <div class="page-heading"><h1>{{ member.name }}</h1><p>Signed in as {{ user.email }}</p></div>
   <div class="panel-grid companies">
