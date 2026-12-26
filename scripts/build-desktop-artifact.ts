@@ -2958,7 +2958,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   officeUnpack: readonly string[] = [],
 ) {
   const buildConfig: Record<string, unknown> = {
-    afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
     artifactName: "Swarm-Galaxy-${version}-${arch}.${ext}",
@@ -3108,6 +3107,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     };
   }
 
+  // Only macOS and Linux prewarm the server cache. The loose bytecode files
+  // would exceed the Windows NSIS payload budget.
   if (platform === "linux") {
     // Pin the static AppImage runtime so hosts with only FUSE 3 do not need libfuse2.
     buildConfig.toolsets = { appimage: "1.0.3" };
