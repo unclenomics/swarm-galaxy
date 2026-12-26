@@ -20,3 +20,11 @@ Set `SWARM_GALAXY_BOARD_ROLE=worker`. Link PC1 to the laptop and Deck in T3 and 
 For worker CLI access, link the worker back to PC1 and set `SWARM_GALAXY_AUTHORITY_ENV_ID` on the worker to PC1's environment ID. Only full-access links can change board state. The worker never opens its own ticket database.
 
 A local launcher can send an authenticated `POST /api/galaxy/cli/session` to the local T3 loopback origin, then append the returned `path` to that same origin and pass it as `GE_TODO_API` to `todo_cli.py` or `tickets.py`. The path grants access for five minutes, subject to the caller's scopes and session revocation. Keep it out of logs and shell history. If issuance fails, stop the command so the CLI cannot fall back to a local database. Clients that can set authorization headers can call the same CLI routes under `/api/galaxy/cli/api/` directly.
+
+## Desktop update candidates
+
+Dispatch **Swarm Galaxy desktop** with an explicit version to produce a Windows x64 NSIS installer and Linux x64 AppImage. Use `native-ge` for integration and `main` after the native board is ready for promotion. The workflow produces GitHub Actions artifacts for review. Promotion to an update feed requires a separate release decision.
+
+Set `SWARM_GALAXY_DESKTOP_UPDATE_URL` to the dedicated HTTPS update directory. Use an isolated directory and disposable installations for acceptance. The Windows candidate requires Azure Trusted Signing and checks the resulting installer with Authenticode. Each build records SHA-256 for the installer and its feed files. Electron's updater checks the download against the SHA-512 digest in the feed and checks the Windows publisher. Verify the staged bytes before switching the channel metadata. The AppImage must be writable and launched directly for in-place updates.
+
+When Clerk sign-in is configured, allow the new Windows callback origins `swarm-galaxy://app/` and, for development builds, `swarm-galaxy-dev://app/`. The renderer keeps its existing origin and Chromium profile. Verify the update on a disposable Windows account with daily T3 already installed, including its URL handler and user PATH after install, update and uninstall. On Steam Deck, install an older candidate, cancel one download, try a corrupted update, then install the intact candidate and confirm the same profile opens after relaunch.

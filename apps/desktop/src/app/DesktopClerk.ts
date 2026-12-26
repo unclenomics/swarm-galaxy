@@ -107,13 +107,23 @@ const decodeLaunchInstanceMetadata = Schema.decodeUnknownOption(
   }),
 );
 
-function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean) {
+function oauthCallbackScheme(platform: NodeJS.Platform, isDevelopment: boolean): string {
+  if (platform === "win32") return isDevelopment ? "swarm-galaxy-dev" : "swarm-galaxy";
+  return ElectronProtocol.getDesktopScheme(isDevelopment);
+}
+
+function createDesktopClerkBridge(
+  tokenDirectory: string,
+  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+) {
   return createClerkBridge({
     storage: storage({ path: tokenDirectory }),
     manageSingleInstanceLock: false,
     passkeys: true,
     renderer: {
-      scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
+      scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
+      // Preserve the Chromium origin and its storage while giving Windows its own callback handler.
+      oauthCallbackScheme: oauthCallbackScheme(environment.platform, environment.isDevelopment),
       host: ElectronProtocol.DESKTOP_HOST,
     },
   });
@@ -181,11 +191,7 @@ export const make = Effect.gen(function* () {
 
   yield* Effect.acquireRelease(
     Effect.try({
-      try: () =>
-        createDesktopClerkBridge(
-          path.resolve(environment.stateDir, "clerk"),
-          environment.isDevelopment,
-        ),
+      try: () => createDesktopClerkBridge(path.resolve(environment.stateDir, "clerk"), environment),
       catch: (cause) =>
         new DesktopClerkBridgeInitializationError({
           stateDir: environment.stateDir,
@@ -351,6 +357,7 @@ export const make = Effect.gen(function* () {
       };
       for (const file of pendingOpenFiles.splice(0)) handleOpenFile(file);
       const appSchemePrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://`;
+      const callbackSchemePrefix = `${oauthCallbackScheme(environment.platform, environment.isDevelopment)}://`;
       let relaunchAfterQuit = false;
       handleSecondInstance = (argv, additionalData) => {
         // dev-electron.mjs tags its launches. One that lost the single-instance lock to a
@@ -381,8 +388,10 @@ export const make = Effect.gen(function* () {
         )
           return;
         // Clerk handles its own app-scheme OAuth callbacks; never treat them as a channel switch.
-        const hasAppSchemeUrl = argv?.some((value) =>
-          value.toLowerCase().startsWith(appSchemePrefix),
+        const hasAppSchemeUrl = argv?.some(
+          (value) =>
+            value.toLowerCase().startsWith(appSchemePrefix) ||
+            value.toLowerCase().startsWith(callbackSchemePrefix),
         );
         if (!hasAppSchemeUrl && promptChannelSwitch(additionalData)) return;
         void runPromise(

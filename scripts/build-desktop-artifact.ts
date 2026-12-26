@@ -307,6 +307,15 @@ const InvalidMockUpdateServerPortReason = Schema.Literals([
   "out-of-range",
 ]);
 
+class InvalidGalaxyUpdateFeedError extends Schema.TaggedError<InvalidGalaxyUpdateFeedError>()(
+  "InvalidGalaxyUpdateFeedError",
+  {},
+) {
+  override get message() {
+    return "Swarm Galaxy requires a dedicated HTTPS update directory.";
+  }
+}
+
 export class InvalidMockUpdateServerPortError extends Schema.TaggedError<InvalidMockUpdateServerPortError>()(
   "InvalidMockUpdateServerPortError",
   {
@@ -2996,9 +3005,18 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
+  const galaxyFeed = isDesktopPreviewVersion(version)
+    ? Option.none()
+    : yield* Config.String("SWARM_GALAXY_DESKTOP_UPDATE_URL").pipe(Config.option);
   if (!isDesktopPreviewVersion(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
-    if (publishConfig) {
+    if (Option.isSome(galaxyFeed)) {
+      const url = URL.parse(galaxyFeed.value);
+      if (url?.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+        return yield* new InvalidGalaxyUpdateFeedError();
+      }
+      buildConfig.publish = [{ provider: "generic", url: url.href }];
+    } else if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {
       buildConfig.publish = [
@@ -3097,7 +3115,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
-      target: target === "AppImage" ? [target, "deb"] : [target],
+      target: target === "AppImage" && Option.isNone(galaxyFeed) ? [target, "deb"] : [target],
       executableName: "swarm-galaxy",
       icon: "icons",
       category: "Development",
@@ -3159,6 +3177,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icon.ico",
       // Smart App Control validates unpacked native libraries independently; sign them too.
       signExts: [".node", ".dll"],
+      forceCodeSigning: signed,
       // Resource editing sets product icons even when code signing is disabled.
       signAndEditExecutable: true,
     };

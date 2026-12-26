@@ -184,7 +184,14 @@ describe("DesktopClerk", () => {
       assert.deepEqual(storageMock.mock.calls, [
         [{ path: NodePath.join(NodePath.resolve(clerkStateDir), "clerk") }],
       ]);
-      assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+      const options = createClerkBridgeMock.mock.calls[0]?.[0];
+      assert.strictEqual(options?.storage, storageAdapter);
+      assert.deepEqual(options?.renderer, {
+        host: "app",
+        scheme: isDevelopment ? "t3code-dev" : "t3code",
+        oauthCallbackScheme:
+          platform === "win32" ? (isDevelopment ? "swarm-galaxy-dev" : "swarm-galaxy") : "t3code",
+      });
     },
   );
 
