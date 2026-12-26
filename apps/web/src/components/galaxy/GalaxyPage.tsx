@@ -28,11 +28,13 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { GalaxyChatDock } from "./GalaxyChatDock";
 import {
   applyGalaxyShellOpenMessage,
+  environmentSupportsGalaxyBoard,
   isTrustedGalaxyFrameEvent,
   parseGalaxyBoardStatusMessage,
   parseGalaxyShellOpenMessage,
   type GalaxyShellOpenMessage,
 } from "./galaxyShell";
+import { GalaxyNativeBoard } from "./GalaxyNativeBoard";
 import { useGalaxyViewState } from "./galaxyViewState";
 
 /** The board keeps its whole width below this; the chat opens over the side of it on request. */
@@ -177,11 +179,7 @@ export function GalaxyPage() {
   const connected = environments.filter((environment) =>
     connectedIds.includes(environment.environmentId),
   );
-  // The board runs on one computer. Only servers that can serve theirs are offered; a stock T3
-  // server would answer the frame with the app itself.
-  const withBoard = connected.filter(
-    (entry) => entry.serverConfig?.environment.capabilities.galaxyBoard === true,
-  );
+  const withBoard = connected.filter(environmentSupportsGalaxyBoard);
   const environment =
     withBoard.find((entry) => entry.environmentId === view.environmentId) ??
     withBoard.find((entry) => entry.environmentId === primaryEnvironmentId) ??
@@ -194,7 +192,9 @@ export function GalaxyPage() {
   const [reloads, setReloads] = useState(0);
   const reload = () => {
     if (environment === null) return;
-    refreshGalaxyBoardAddress(environment.environmentId);
+    if (environment.serverConfig?.environment.capabilities.galaxyNativeBoard !== true) {
+      refreshGalaxyBoardAddress(environment.environmentId);
+    }
     setReloads((count) => count + 1);
   };
   const openSettings = () => {
@@ -311,6 +311,12 @@ export function GalaxyPage() {
                   </EmptyHeader>
                 </Empty>
               )
+            ) : environment.serverConfig?.environment.capabilities.galaxyNativeBoard ? (
+              <GalaxyNativeBoard
+                key={environment.environmentId}
+                environmentId={environment.environmentId}
+                reloads={reloads}
+              />
             ) : (
               <BoardFrame
                 key={`${environment.environmentId}:${reloads}`}

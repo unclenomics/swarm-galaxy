@@ -8,6 +8,7 @@ export interface GalaxyCapabilityEnvironment {
   readonly serverConfig: {
     readonly environment: {
       readonly capabilities: {
+        readonly galaxyNativeBoard?: boolean | undefined;
         readonly galaxyBoard?: boolean | undefined;
       };
     };
@@ -33,7 +34,8 @@ export interface GalaxyBoardStatusMessage {
 export function environmentSupportsGalaxyBoard(
   environment: GalaxyCapabilityEnvironment | null | undefined,
 ): boolean {
-  return environment?.serverConfig?.environment.capabilities.galaxyBoard === true;
+  const capabilities = environment?.serverConfig?.environment.capabilities;
+  return capabilities?.galaxyNativeBoard === true || capabilities?.galaxyBoard === true;
 }
 
 export function hasGalaxyBoardCapability(input: {

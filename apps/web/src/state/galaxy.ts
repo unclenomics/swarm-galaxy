@@ -1,3 +1,4 @@
+import { createGalaxyEnvironmentAtoms } from "@t3tools/client-runtime/state/galaxy";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveDeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
 import { withDeviceHubQuery } from "@t3tools/client-runtime/state/deviceHubAccess";
@@ -64,4 +65,20 @@ export function useGalaxyBoardAddress(environmentId: EnvironmentId): GalaxyBoard
 
 export function refreshGalaxyBoardAddress(environmentId: EnvironmentId): void {
   appAtomRegistry.refresh(boardAccessAtom(environmentId));
+}
+
+export const galaxyAtoms = createGalaxyEnvironmentAtoms(connectionAtomRuntime);
+
+const reviewAccessAtom = Atom.family((environmentId: EnvironmentId) =>
+  connectionAtomRuntime.atom((get) => {
+    const prepared = Option.getOrNull(
+      get(environmentSession.preparedConnectionValueAtom(environmentId)),
+    );
+    if (prepared === null) return Effect.never;
+    return resolveDeviceHubAccess({ prepared, hubBasePath: "/api/galaxy/media/review-clip" });
+  }),
+);
+
+export function useGalaxyReviewAccess(environmentId: EnvironmentId) {
+  return useAtomValue(reviewAccessAtom(environmentId));
 }
