@@ -20218,8 +20218,19 @@
   "4e9620041735023b": "채팅",
   "f685b6f885e3b148": "Back to chat",
   "2aa69fd758ceca15": "Show chats",
+  "50dfdefea4811d35": "Dock on the left",
+  "0602eddc299e4019": "Pop out into a movable window",
   "bd0120dfa7e34f57": "Chats",
   "a959d634705a5dc5": "New chat",
+  "3ffacf8f4a77ff1f": "DOCK",
+  "28f422c33d975f76": "POP OUT",
+  "e6e80a244b9aea2f": "Close chat",
+  "7e8d47d136d7587d": "Resize chat window right edge",
+  "02d9220097c2f824": "Resize chat window left edge",
+  "da902a01cdb248cc": "Resize chat window bottom edge",
+  "71db5346bb05fc3c": "Resize chat window from bottom-left corner",
+  "92101926b22cd29f": "Resize chat window",
+  "61e21ccb931fccd6": "Resize chat panel",
   "346a31c1d672ec65": "Read message aloud",
   "607d9dcb66895071": "Streaming",
   "9f4d0e110050f797": "Thinking...",
@@ -21088,6 +21099,9 @@
   ],
   "c58ba8b3cb30b7ea": "프로젝트와 해당 스레드 가져오기",
   "acb2dde56f6e0bf1": "숨기기",
+  "89e09e3cc7d5cdf3": "이전 채팅 불러오는 중…",
+  "df037038dc7c60ee": "이전 채팅 다시 불러오기",
+  "9509a86adf81681e": "정리된 채팅 더 보기",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -34591,6 +34605,9 @@
   "497a80a80867b7f4": "Start a new chat...",
   "f3ed61bf6a7422c0": "Chat message",
   "6ee801afff4a592c": "Stop turn",
+  "68eb06d7725f05e5": "Show FPS counter",
+  "3f4b6ce9a1314669": "FPS",
+  "f3d2513cbcf1f88e": "Hide FPS counter",
   "b451c62a2d45932a": "초고속",
   "bb2db27d3ed868e3": "다른 모델에 매핑하세요.",
   "71d97f138542bbf4": [
@@ -34754,15 +34771,42 @@
     ],
     "개 대기 중"
   ],
-  "017862f604ffde47": [
+  "4b12feed5643e5e0": "정리와 숨기기는 무엇인가요?",
+  "a911523ef692a7e9": "정리는 메시지를 보존한 채 채팅을 정리됨으로 옮깁니다. 고정, 알림 미루기, 자동 재개, 풀 리퀘스트 감시가 해제됩니다. 복원을 선택하면 작업 중으로 돌아갑니다.",
+  "1ae3af9af2157b77": "숨기기는 이 기기에서 채팅을 숨김으로 옮깁니다. 다시 표시를 선택하면 보이게 됩니다.",
+  "15ad2014e3b8a3ba": "이 보기에서 검색에 맞는 채팅이 없습니다.",
+  "72bbcd679610e4e1": "작업 중인 채팅이 없습니다. 새 채팅을 시작하거나 완료, 정리됨, 숨김을 확인하세요.",
+  "d4e0c81bd96c85c7": "완료된 채팅이 없습니다.",
+  "cdb35870dc4b6d5e": "불러온 정리된 채팅이 없습니다.",
+  "d37a0cc41733b008": "숨긴 채팅이 없습니다.",
+  "aa70e2260e5c209d": [
     [
-      "count"
+      "label"
     ],
-    " err"
+    "을(를) 작업 중으로 복원"
   ],
-  "6f9a81617112b635": "No chats match your filter.",
-  "5251ca6f9d2bdb64": "No chats yet.",
-  "7a3ddd7e41af68f0": "Start new chat",
+  "38cff4f1fa314e4a": "복원",
+  "8f4d2d876cf3bb55": [
+    [
+      "label"
+    ],
+    " 정리"
+  ],
+  "c83302e59dd9c71f": "정리",
+  "e470bd4706843a92": [
+    [
+      "label"
+    ],
+    " 다시 표시"
+  ],
+  "fd3596ba53ad76f8": [
+    "이 기기에서 ",
+    [
+      "label"
+    ],
+    " 숨기기"
+  ],
+  "ece538f22959a63c": "다시 표시",
   "6c770d584b802d28": "TTS unavailable in this browser",
   "09c25ee7d18173f8": "Disable auto-read aloud",
   "1b9ac2622e0be0d2": "Enable auto-read aloud",
@@ -35227,6 +35271,8 @@
   "4963c6955bddfb92": "스레드를 불러오는 중…",
   "11dd359b78813cb2": "워크플로 탐색 경로",
   "6dee991a67aeabcf": "환경",
+  "6f2603e81344913d": "Reload board",
+  "a7a1d8f085467dee": "Chat",
   "1cc2901cea59419c": "워크플로 표시 방식",
   "5a91caa9e89d9378": "정의",
   "97c2f81dfd3f97c7": "워크플로가 꺼져 있습니다",
@@ -35244,10 +35290,19 @@
   "283df0a47fa13e2b": "No messages yet.",
   "3df0b29e0cfed1a8": "Working...",
   "d1b4253a83ad5630": "연결된 환경에 Galaxy 보드가 없습니다",
-  "dc858d9020f41584": "Filter chats...",
-  "c45f2f8634fb58ba": "Filter chats",
-  "66f913e97eedb754": "Clear filter",
-  "0475363ab0dea4b0": "New",
+  "6e877b0f8c1cf78e": "그룹 없음",
+  "0e5cd78eb7ee7303": "채팅을 복원하지 못했습니다. 다시 시도하세요.",
+  "549c15c29ebc7b02": "채팅을 정리하지 못했습니다. 다시 시도하세요.",
+  "61d59d61dd308aef": "채팅 검색…",
+  "30c41e21bd8c338b": "채팅 검색",
+  "ed0e83be5c4c238b": "보기",
+  "153dca26049e2574": "완료",
+  "8e4718c779c60cce": "정리됨",
+  "7929f030d5ef0bef": "숨김",
+  "7bc860e0e3025f5d": "그룹 기준",
+  "32669628da4f2216": "채팅 그룹",
+  "3da5b37c0ca3a403": "정렬 기준",
+  "8bb48e69ec74d05d": "최근 업데이트",
   "1f4cbbe2dbf718ea": "환경을 연결하면 해당 환경의 워크플로 실행을 볼 수 있습니다.",
   "2d6107cb78382d08": "워크플로",
   "16f7df687349b399": "정의",
@@ -35925,8 +35980,7 @@
   "95392c8b9041ca83": "기본 음성",
   "b971c34c2a6001c1": "속도",
   "7bf4279e3e305609": "Voice check. Auto-read is ready.",
-  "272b54c73efabf1d": "Test voice",
-  "2b03818fe8e5d520": "Read latest",
+  "8dcb6743dc763353": "Latest",
   "b65114d5d0ef3c31": "Microphone permission denied",
   "1d8836693e4f2c42": "No microphone found",
   "89718628d32e5ad7": "Speech recognition network error",

@@ -22833,8 +22833,19 @@
   "4e9620041735023b": "Chat",
   "f685b6f885e3b148": "Back to chat",
   "2aa69fd758ceca15": "Show chats",
+  "50dfdefea4811d35": "Dock on the left",
+  "0602eddc299e4019": "Pop out into a movable window",
   "bd0120dfa7e34f57": "Chats",
   "a959d634705a5dc5": "New chat",
+  "3ffacf8f4a77ff1f": "DOCK",
+  "28f422c33d975f76": "POP OUT",
+  "e6e80a244b9aea2f": "Close chat",
+  "7e8d47d136d7587d": "Resize chat window right edge",
+  "02d9220097c2f824": "Resize chat window left edge",
+  "da902a01cdb248cc": "Resize chat window bottom edge",
+  "71db5346bb05fc3c": "Resize chat window from bottom-left corner",
+  "92101926b22cd29f": "Resize chat window",
+  "61e21ccb931fccd6": "Resize chat panel",
   "346a31c1d672ec65": "Read message aloud",
   "607d9dcb66895071": "Streaming",
   "9f4d0e110050f797": "Thinking...",
@@ -23766,6 +23777,9 @@
   ],
   "c58ba8b3cb30b7ea": "Importar projetos e suas threads",
   "acb2dde56f6e0bf1": "Ocultar",
+  "89e09e3cc7d5cdf3": "Carregando conversas antigas…",
+  "df037038dc7c60ee": "Tentar carregar conversas antigas novamente",
+  "9509a86adf81681e": "Mostrar mais conversas guardadas",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -38264,6 +38278,9 @@
   "497a80a80867b7f4": "Start a new chat...",
   "f3ed61bf6a7422c0": "Chat message",
   "6ee801afff4a592c": "Stop turn",
+  "68eb06d7725f05e5": "Show FPS counter",
+  "3f4b6ce9a1314669": "FPS",
+  "f3d2513cbcf1f88e": "Hide FPS counter",
   "b451c62a2d45932a": "Ultrarrápido",
   "bb2db27d3ed868e3": "Mapeie para outro modelo.",
   "71d97f138542bbf4": [
@@ -38444,15 +38461,44 @@
     ],
     " aguardando"
   ],
-  "017862f604ffde47": [
+  "4b12feed5643e5e0": "O que fazem Guardar e Ocultar?",
+  "a911523ef692a7e9": "Guardar move a conversa para Guardadas e mantém as mensagens. Remove a fixação, o adiamento, a retomada automática e o acompanhamento de pull requests. Escolha Restaurar para voltar a Em andamento.",
+  "1ae3af9af2157b77": "Ocultar move a conversa para Ocultas neste dispositivo. Escolha Mostrar novamente para exibi-la.",
+  "15ad2014e3b8a3ba": "Nenhuma conversa desta lista corresponde à busca.",
+  "72bbcd679610e4e1": "Nenhuma conversa em andamento. Inicie uma ou veja Concluídas, Guardadas ou Ocultas.",
+  "d4e0c81bd96c85c7": "Nenhuma conversa concluída.",
+  "cdb35870dc4b6d5e": "Nenhuma conversa guardada foi carregada.",
+  "d37a0cc41733b008": "Nenhuma conversa oculta.",
+  "aa70e2260e5c209d": [
+    "Restaurar ",
     [
-      "count"
+      "label"
     ],
-    " err"
+    " para Em andamento"
   ],
-  "6f9a81617112b635": "No chats match your filter.",
-  "5251ca6f9d2bdb64": "No chats yet.",
-  "7a3ddd7e41af68f0": "Start new chat",
+  "38cff4f1fa314e4a": "Restaurar",
+  "8f4d2d876cf3bb55": [
+    "Guardar ",
+    [
+      "label"
+    ]
+  ],
+  "c83302e59dd9c71f": "Guardar",
+  "e470bd4706843a92": [
+    "Mostrar ",
+    [
+      "label"
+    ],
+    " novamente"
+  ],
+  "fd3596ba53ad76f8": [
+    "Ocultar ",
+    [
+      "label"
+    ],
+    " neste dispositivo"
+  ],
+  "ece538f22959a63c": "Mostrar novamente",
   "6c770d584b802d28": "TTS unavailable in this browser",
   "09c25ee7d18173f8": "Disable auto-read aloud",
   "1b9ac2622e0be0d2": "Enable auto-read aloud",
@@ -38945,6 +38991,8 @@
   "4963c6955bddfb92": "Carregando a thread…",
   "11dd359b78813cb2": "Trilha de navegação de workflows",
   "6dee991a67aeabcf": "Ambiente",
+  "6f2603e81344913d": "Reload board",
+  "a7a1d8f085467dee": "Chat",
   "1cc2901cea59419c": "Como mostrar workflows",
   "5a91caa9e89d9378": "Definições",
   "97c2f81dfd3f97c7": "Os workflows estão desativados",
@@ -38962,10 +39010,19 @@
   "283df0a47fa13e2b": "No messages yet.",
   "3df0b29e0cfed1a8": "Working...",
   "d1b4253a83ad5630": "Nenhum ambiente conectado tem um quadro Galaxy",
-  "dc858d9020f41584": "Filter chats...",
-  "c45f2f8634fb58ba": "Filter chats",
-  "66f913e97eedb754": "Clear filter",
-  "0475363ab0dea4b0": "New",
+  "6e877b0f8c1cf78e": "Sem grupo",
+  "0e5cd78eb7ee7303": "Não foi possível restaurar a conversa. Tente novamente.",
+  "549c15c29ebc7b02": "Não foi possível guardar a conversa. Tente novamente.",
+  "61d59d61dd308aef": "Buscar conversas…",
+  "30c41e21bd8c338b": "Buscar conversas",
+  "ed0e83be5c4c238b": "Mostrar",
+  "153dca26049e2574": "Concluídas",
+  "8e4718c779c60cce": "Guardadas",
+  "7929f030d5ef0bef": "Ocultas",
+  "7bc860e0e3025f5d": "Agrupar por",
+  "32669628da4f2216": "Grupo de conversas",
+  "3da5b37c0ca3a403": "Ordenar por",
+  "8bb48e69ec74d05d": "Última atualização",
   "1f4cbbe2dbf718ea": "Conecte um ambiente para ver as execuções de workflow dele.",
   "2d6107cb78382d08": "Workflows",
   "16f7df687349b399": "Definições",
@@ -39707,8 +39764,7 @@
   "95392c8b9041ca83": "Voz padrão",
   "b971c34c2a6001c1": "Velocidade",
   "7bf4279e3e305609": "Voice check. Auto-read is ready.",
-  "272b54c73efabf1d": "Test voice",
-  "2b03818fe8e5d520": "Read latest",
+  "8dcb6743dc763353": "Latest",
   "b65114d5d0ef3c31": "Microphone permission denied",
   "1d8836693e4f2c42": "No microphone found",
   "89718628d32e5ad7": "Speech recognition network error",

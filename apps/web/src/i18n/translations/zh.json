@@ -20329,8 +20329,19 @@
   "4e9620041735023b": "聊天",
   "f685b6f885e3b148": "Back to chat",
   "2aa69fd758ceca15": "Show chats",
+  "50dfdefea4811d35": "Dock on the left",
+  "0602eddc299e4019": "Pop out into a movable window",
   "bd0120dfa7e34f57": "Chats",
   "a959d634705a5dc5": "New chat",
+  "3ffacf8f4a77ff1f": "DOCK",
+  "28f422c33d975f76": "POP OUT",
+  "e6e80a244b9aea2f": "Close chat",
+  "7e8d47d136d7587d": "Resize chat window right edge",
+  "02d9220097c2f824": "Resize chat window left edge",
+  "da902a01cdb248cc": "Resize chat window bottom edge",
+  "71db5346bb05fc3c": "Resize chat window from bottom-left corner",
+  "92101926b22cd29f": "Resize chat window",
+  "61e21ccb931fccd6": "Resize chat panel",
   "346a31c1d672ec65": "Read message aloud",
   "607d9dcb66895071": "Streaming",
   "9f4d0e110050f797": "Thinking...",
@@ -21211,6 +21222,9 @@
   ],
   "c58ba8b3cb30b7ea": "导入项目及其会话",
   "acb2dde56f6e0bf1": "隐藏",
+  "89e09e3cc7d5cdf3": "正在加载较早的聊天…",
+  "df037038dc7c60ee": "重试加载较早的聊天",
+  "9509a86adf81681e": "显示更多已收起的聊天",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -34827,6 +34841,9 @@
   "497a80a80867b7f4": "Start a new chat...",
   "f3ed61bf6a7422c0": "Chat message",
   "6ee801afff4a592c": "Stop turn",
+  "68eb06d7725f05e5": "Show FPS counter",
+  "3f4b6ce9a1314669": "FPS",
+  "f3d2513cbcf1f88e": "Hide FPS counter",
   "b451c62a2d45932a": "极速",
   "bb2db27d3ed868e3": "请映射到另一个模型。",
   "71d97f138542bbf4": [
@@ -34992,15 +35009,42 @@
     ],
     " 个等待中"
   ],
-  "017862f604ffde47": [
+  "4b12feed5643e5e0": "“收起”和“隐藏”有什么区别？",
+  "a911523ef692a7e9": "收起会将聊天移到“已收起”，并保留消息。它会清除置顶、稍后提醒、自动继续和拉取请求监控。选择“恢复”可将聊天移回“进行中”。",
+  "1ae3af9af2157b77": "隐藏会在此设备上将聊天移到“已隐藏”。选择“重新显示”即可让它再次可见。",
+  "15ad2014e3b8a3ba": "此列表中没有符合搜索条件的聊天。",
+  "72bbcd679610e4e1": "没有进行中的聊天。请新建聊天，或查看“已完成”“已收起”或“已隐藏”。",
+  "d4e0c81bd96c85c7": "没有已完成的聊天。",
+  "cdb35870dc4b6d5e": "尚未加载已收起的聊天。",
+  "d37a0cc41733b008": "没有已隐藏的聊天。",
+  "aa70e2260e5c209d": [
+    "将 ",
     [
-      "count"
+      "label"
     ],
-    " err"
+    " 恢复到“进行中”"
   ],
-  "6f9a81617112b635": "No chats match your filter.",
-  "5251ca6f9d2bdb64": "No chats yet.",
-  "7a3ddd7e41af68f0": "Start new chat",
+  "38cff4f1fa314e4a": "恢复",
+  "8f4d2d876cf3bb55": [
+    "收起 ",
+    [
+      "label"
+    ]
+  ],
+  "c83302e59dd9c71f": "收起",
+  "e470bd4706843a92": [
+    "重新显示 ",
+    [
+      "label"
+    ]
+  ],
+  "fd3596ba53ad76f8": [
+    "在此设备上隐藏 ",
+    [
+      "label"
+    ]
+  ],
+  "ece538f22959a63c": "重新显示",
   "6c770d584b802d28": "TTS unavailable in this browser",
   "09c25ee7d18173f8": "Disable auto-read aloud",
   "1b9ac2622e0be0d2": "Enable auto-read aloud",
@@ -35470,6 +35514,8 @@
   "4963c6955bddfb92": "正在加载会话…",
   "11dd359b78813cb2": "工作流面包屑导航",
   "6dee991a67aeabcf": "环境",
+  "6f2603e81344913d": "Reload board",
+  "a7a1d8f085467dee": "Chat",
   "1cc2901cea59419c": "工作流显示方式",
   "5a91caa9e89d9378": "定义",
   "97c2f81dfd3f97c7": "工作流已关闭",
@@ -35487,10 +35533,19 @@
   "283df0a47fa13e2b": "No messages yet.",
   "3df0b29e0cfed1a8": "Working...",
   "d1b4253a83ad5630": "已连接的环境都没有 Galaxy 看板",
-  "dc858d9020f41584": "Filter chats...",
-  "c45f2f8634fb58ba": "Filter chats",
-  "66f913e97eedb754": "Clear filter",
-  "0475363ab0dea4b0": "New",
+  "6e877b0f8c1cf78e": "未分组",
+  "0e5cd78eb7ee7303": "无法恢复此聊天，请重试。",
+  "549c15c29ebc7b02": "无法收起此聊天，请重试。",
+  "61d59d61dd308aef": "搜索聊天…",
+  "30c41e21bd8c338b": "搜索聊天",
+  "ed0e83be5c4c238b": "显示",
+  "153dca26049e2574": "已完成",
+  "8e4718c779c60cce": "已收起",
+  "7929f030d5ef0bef": "已隐藏",
+  "7bc860e0e3025f5d": "分组方式",
+  "32669628da4f2216": "聊天组",
+  "3da5b37c0ca3a403": "排序方式",
+  "8bb48e69ec74d05d": "最后更新",
   "1f4cbbe2dbf718ea": "连接一个环境以查看其工作流运行。",
   "2d6107cb78382d08": "工作流",
   "16f7df687349b399": "定义",
@@ -36175,8 +36230,7 @@
   "95392c8b9041ca83": "默认声音",
   "b971c34c2a6001c1": "语速",
   "7bf4279e3e305609": "Voice check. Auto-read is ready.",
-  "272b54c73efabf1d": "Test voice",
-  "2b03818fe8e5d520": "Read latest",
+  "8dcb6743dc763353": "Latest",
   "b65114d5d0ef3c31": "Microphone permission denied",
   "1d8836693e4f2c42": "No microphone found",
   "89718628d32e5ad7": "Speech recognition network error",

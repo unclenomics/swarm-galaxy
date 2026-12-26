@@ -28171,8 +28171,19 @@
   "4e9620041735023b": "Czat",
   "f685b6f885e3b148": "Back to chat",
   "2aa69fd758ceca15": "Show chats",
+  "50dfdefea4811d35": "Dock on the left",
+  "0602eddc299e4019": "Pop out into a movable window",
   "bd0120dfa7e34f57": "Chats",
   "a959d634705a5dc5": "New chat",
+  "3ffacf8f4a77ff1f": "DOCK",
+  "28f422c33d975f76": "POP OUT",
+  "e6e80a244b9aea2f": "Close chat",
+  "7e8d47d136d7587d": "Resize chat window right edge",
+  "02d9220097c2f824": "Resize chat window left edge",
+  "da902a01cdb248cc": "Resize chat window bottom edge",
+  "71db5346bb05fc3c": "Resize chat window from bottom-left corner",
+  "92101926b22cd29f": "Resize chat window",
+  "61e21ccb931fccd6": "Resize chat panel",
   "346a31c1d672ec65": "Read message aloud",
   "607d9dcb66895071": "Streaming",
   "9f4d0e110050f797": "Thinking...",
@@ -29236,6 +29247,9 @@
   ],
   "c58ba8b3cb30b7ea": "Zaimportuj projekty i ich wątki",
   "acb2dde56f6e0bf1": "Ukryj",
+  "89e09e3cc7d5cdf3": "Wczytywanie starszych czatów…",
+  "df037038dc7c60ee": "Ponów wczytywanie starszych czatów",
+  "9509a86adf81681e": "Pokaż więcej odłożonych czatów",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -45857,6 +45871,9 @@
   "497a80a80867b7f4": "Start a new chat...",
   "f3ed61bf6a7422c0": "Chat message",
   "6ee801afff4a592c": "Stop turn",
+  "68eb06d7725f05e5": "Show FPS counter",
+  "3f4b6ce9a1314669": "FPS",
+  "f3d2513cbcf1f88e": "Hide FPS counter",
   "b451c62a2d45932a": "Ultra szybki",
   "bb2db27d3ed868e3": "Mapuj na inny model.",
   "71d97f138542bbf4": [
@@ -46055,15 +46072,43 @@
     ],
     " oczekuje"
   ],
-  "017862f604ffde47": [
+  "4b12feed5643e5e0": "Co robią opcje Odłóż i Ukryj?",
+  "a911523ef692a7e9": "Odłóż przenosi czat do Odłożonych i zachowuje jego wiadomości. Usuwa przypięcie, uśpienie, automatyczne wznawianie i śledzenie pull requestów. Wybierz Przywróć, aby przenieść czat do W toku.",
+  "1ae3af9af2157b77": "Ukryj przenosi czat do Ukrytych na tym urządzeniu. Wybierz Pokaż ponownie, aby go wyświetlić.",
+  "15ad2014e3b8a3ba": "W tym widoku żaden czat nie pasuje do wyszukiwania.",
+  "72bbcd679610e4e1": "Brak czatów w toku. Rozpocznij nowy czat albo sprawdź Zakończone, Odłożone lub Ukryte.",
+  "d4e0c81bd96c85c7": "Brak zakończonych czatów.",
+  "cdb35870dc4b6d5e": "Nie wczytano odłożonych czatów.",
+  "d37a0cc41733b008": "Brak ukrytych czatów.",
+  "aa70e2260e5c209d": [
+    "Przenieś ",
     [
-      "count"
+      "label"
     ],
-    " err"
+    " z powrotem do W toku"
   ],
-  "6f9a81617112b635": "No chats match your filter.",
-  "5251ca6f9d2bdb64": "No chats yet.",
-  "7a3ddd7e41af68f0": "Start new chat",
+  "38cff4f1fa314e4a": "Przywróć",
+  "8f4d2d876cf3bb55": [
+    "Odłóż ",
+    [
+      "label"
+    ]
+  ],
+  "c83302e59dd9c71f": "Odłóż",
+  "e470bd4706843a92": [
+    "Pokaż ponownie ",
+    [
+      "label"
+    ]
+  ],
+  "fd3596ba53ad76f8": [
+    "Ukryj ",
+    [
+      "label"
+    ],
+    " na tym urządzeniu"
+  ],
+  "ece538f22959a63c": "Pokaż ponownie",
   "6c770d584b802d28": "TTS unavailable in this browser",
   "09c25ee7d18173f8": "Disable auto-read aloud",
   "1b9ac2622e0be0d2": "Enable auto-read aloud",
@@ -46577,6 +46622,8 @@
   "4963c6955bddfb92": "Wczytywanie wątku…",
   "11dd359b78813cb2": "Okruszek workflowów",
   "6dee991a67aeabcf": "Środowisko",
+  "6f2603e81344913d": "Reload board",
+  "a7a1d8f085467dee": "Chat",
   "1cc2901cea59419c": "Sposób wyświetlania workflowów",
   "5a91caa9e89d9378": "Definicje",
   "97c2f81dfd3f97c7": "Workflowy są wyłączone",
@@ -46594,10 +46641,19 @@
   "283df0a47fa13e2b": "No messages yet.",
   "3df0b29e0cfed1a8": "Working...",
   "d1b4253a83ad5630": "Żadne połączone środowisko nie ma tablicy Galaxy",
-  "dc858d9020f41584": "Filter chats...",
-  "c45f2f8634fb58ba": "Filter chats",
-  "66f913e97eedb754": "Clear filter",
-  "0475363ab0dea4b0": "New",
+  "6e877b0f8c1cf78e": "Bez grupy",
+  "0e5cd78eb7ee7303": "Nie udało się przywrócić czatu. Spróbuj ponownie.",
+  "549c15c29ebc7b02": "Nie udało się odłożyć czatu. Spróbuj ponownie.",
+  "61d59d61dd308aef": "Szukaj czatów…",
+  "30c41e21bd8c338b": "Szukaj czatów",
+  "ed0e83be5c4c238b": "Pokaż",
+  "153dca26049e2574": "Zakończone",
+  "8e4718c779c60cce": "Odłożone",
+  "7929f030d5ef0bef": "Ukryte",
+  "7bc860e0e3025f5d": "Grupuj według",
+  "32669628da4f2216": "Grupa czatu",
+  "3da5b37c0ca3a403": "Sortuj według",
+  "8bb48e69ec74d05d": "Ostatnia aktualizacja",
   "1f4cbbe2dbf718ea": "Połącz środowisko, aby zobaczyć jego uruchomienia workflowów.",
   "2d6107cb78382d08": "Workflowy",
   "16f7df687349b399": "Definicje",
@@ -47442,8 +47498,7 @@
   "95392c8b9041ca83": "Domyślny głos",
   "b971c34c2a6001c1": "Szybkość",
   "7bf4279e3e305609": "Voice check. Auto-read is ready.",
-  "272b54c73efabf1d": "Test voice",
-  "2b03818fe8e5d520": "Read latest",
+  "8dcb6743dc763353": "Latest",
   "b65114d5d0ef3c31": "Microphone permission denied",
   "1d8836693e4f2c42": "No microphone found",
   "89718628d32e5ad7": "Speech recognition network error",
