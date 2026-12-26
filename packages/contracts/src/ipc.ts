@@ -280,6 +280,8 @@ export interface DesktopRuntimeInfo {
 }
 
 export interface DesktopUpdateState {
+  autoUpdateWhenIdle?: boolean;
+  automaticInstallWaiting?: "busy" | "unknown";
   /** In-app installation is enabled. Only status "disabled" rules out release checks too. */
   enabled: boolean;
   status: DesktopUpdateStatus;
@@ -328,6 +330,8 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
 });
 
 export const DesktopUpdateStateSchema = Schema.Struct({
+  autoUpdateWhenIdle: Schema.optionalKey(Schema.Boolean),
+  automaticInstallWaiting: Schema.optionalKey(Schema.Literals(["busy", "unknown"])),
   enabled: Schema.Boolean,
   status: DesktopUpdateStatusSchema,
   channel: DesktopUpdateChannelSchema,
@@ -1293,6 +1297,7 @@ export interface DesktopBridge {
   /** Whether the main window is minimized or hidden, which its page cannot see while a pop-out is open. */
   onWindowHiddenStateChange: (listener: (hidden: boolean) => void) => () => void;
   getUpdateState: () => Promise<DesktopUpdateState>;
+  setAutoUpdateWhenIdle?: (enabled: boolean) => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
   setUpdateChannel: (
     channel: DesktopUpdateChannel,

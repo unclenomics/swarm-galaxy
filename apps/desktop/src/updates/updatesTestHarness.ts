@@ -13,6 +13,7 @@ import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
+import * as DesktopOwnedWork from "../app/DesktopOwnedWork.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -38,6 +39,8 @@ export interface UpdatesHarnessOptions {
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly backendDesiredRunning?: boolean;
+  readonly localEnvironmentEnabled?: boolean;
+  readonly hasSshTunnels?: boolean;
   readonly backendInstances?: ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>;
   readonly env?: Record<string, string | undefined>;
   readonly platform?: NodeJS.Platform;
@@ -157,6 +160,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   } satisfies ElectronWindow.ElectronWindow["Service"]);
 
   const layerSshEnvironment = Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+    hasTunnels: Effect.succeed(options.hasSshTunnels === true),
     closeAllTunnels: Effect.sync(() => {
       installSteps.push("closeSshTunnels");
     }),
@@ -224,13 +228,17 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   let testSettings: DesktopAppSettings.DesktopSettings = {
     ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+    localEnvironmentEnabled: options.localEnvironmentEnabled ?? true,
     ...(options.savedChannel === undefined
       ? {}
       : { updateChannel: options.savedChannel, updateChannelConfiguredByUser: true }),
   };
   const setUpdateChannelError = options.setUpdateChannelError;
   const layerSettings =
-    setUpdateChannelError || options.beforeSetUpdateChannel || options.savedChannel
+    setUpdateChannelError ||
+    options.beforeSetUpdateChannel ||
+    options.savedChannel ||
+    options.localEnvironmentEnabled !== undefined
       ? Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
           get: Effect.sync(() => testSettings),
           getPreferences: Effect.sync(() => testSettings),
@@ -238,6 +246,12 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           setMainWindowBounds: () => Effect.die("unexpected main window bounds update"),
           setServerExposureMode: () => Effect.die("unexpected server exposure update"),
           setTailscaleServe: () => Effect.die("unexpected Tailscale Serve update"),
+          setAutoUpdateWhenIdle: (enabled) =>
+            Effect.sync(() => {
+              const changed = testSettings.autoUpdateWhenIdle !== enabled;
+              testSettings = { ...testSettings, autoUpdateWhenIdle: enabled };
+              return { settings: testSettings, changed };
+            }),
           setUpdateChannel: (channel) =>
             setUpdateChannelError
               ? Effect.fail(setUpdateChannelError)
@@ -333,6 +347,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(layerFileSystem),
+    Layer.provide(DesktopOwnedWork.layer),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provide(
       Layer.succeed(DesktopAlwaysOn.DesktopAlwaysOn, {
@@ -367,8 +382,16 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
+  const makeLayer = (
+    idleAuthority?: (typeof DesktopUpdates.DesktopIdleUpdateAuthority)["Service"],
+  ) =>
+    layer.pipe(
+      Layer.provide(Layer.succeed(DesktopUpdates.DesktopIdleUpdateAuthority, idleAuthority ?? {})),
+    );
+
   return {
-    layer,
+    layer: makeLayer(),
+    makeLayer,
     checkCount: () => checkCount,
     quitAndInstalls: () => quitAndInstallCount,
     installSteps,

@@ -20,6 +20,7 @@ import {
 } from "@t3tools/ssh/errors";
 import * as SshTunnel from "@t3tools/ssh/tunnel";
 import * as Context from "effect/Context";
+import * as DesktopOwnedWork from "../app/DesktopOwnedWork.ts";
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -75,6 +76,7 @@ export class DesktopSshEnvironment extends Context.Service<
       target: DesktopSshEnvironmentTarget,
     ) => Effect.Effect<void, DesktopSshEnvironmentOperationError>;
     readonly closeAllTunnels: Effect.Effect<void>;
+    readonly hasTunnels?: Effect.Effect<boolean>;
   }
 >()("@t3tools/desktop/ssh/DesktopSshEnvironment") {}
 
@@ -182,6 +184,7 @@ const makePasswordPrompt = (
 /** @public */
 export const make = Effect.gen(function* () {
   const manager = yield* SshTunnel.SshEnvironmentManager;
+  const desktopWork = yield* DesktopOwnedWork.DesktopOwnedWork;
   const prompts = yield* DesktopSshPasswordPrompts.DesktopSshPasswordPrompts;
   const runtimeContext = yield* Effect.context<DesktopSshEnvironmentRuntimeServices>();
   const passwordPrompt = SshAuth.SshPasswordPrompt.of(makePasswordPrompt(prompts));
@@ -200,7 +203,7 @@ export const make = Effect.gen(function* () {
     }, Effect.provide(runtimeContext)),
     ensureEnvironment: Effect.fn("desktop.ssh.ensureEnvironment")(
       function* (target, ensureOptions) {
-        return yield* manager.ensureEnvironment(target, ensureOptions);
+        return yield* desktopWork.start(manager.ensureEnvironment(target, ensureOptions));
       },
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
@@ -214,6 +217,7 @@ export const make = Effect.gen(function* () {
       Effect.provide(runtimeContext),
     ),
     closeAllTunnels: manager.closeAllTunnels,
+    hasTunnels: manager.hasTunnels,
   });
 });
 

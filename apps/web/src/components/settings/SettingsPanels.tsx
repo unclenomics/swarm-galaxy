@@ -188,6 +188,7 @@ function AboutVersionSection() {
   const updateState = useDesktopUpdateState();
   const [switchChannel, setSwitchChannel] = useState<DesktopUpdateChannel | null>(null);
   const [isUpdateActionPending, setIsUpdateActionPending] = useState(false);
+  const [isAutoUpdateSettingPending, setIsAutoUpdateSettingPending] = useState(false);
   const { environments } = useEnvironments();
   const sessionStates = useAtomValue(
     environmentSessionStatesAtom(
@@ -297,8 +298,8 @@ function AboutVersionSection() {
 
   const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
   const statusLabel: Record<string, string> = {
-    checking: gt`Checking…`,
-    downloading: gt`Downloading…`,
+    checking: gt`Checkingâ€¦`,
+    downloading: gt`Downloadingâ€¦`,
     // Off its track, "up to date" only means no switch is pending; Review moves it.
     ...(appOffTrack ? {} : { "up-to-date": gt`Up to Date` }),
   };
@@ -352,6 +353,41 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {hasDesktopBridge &&
+      updateState?.autoUpdateWhenIdle !== undefined &&
+      (updateState.enabled || updateState.autoUpdateWhenIdle) &&
+      window.desktopBridge?.setAutoUpdateWhenIdle ? (
+        <SettingsRow
+          {...setting("automatic-idle-updates")}
+          description={
+            updateState.automaticInstallWaiting === "busy"
+              ? gt`This update is waiting for jobs to finish.`
+              : updateState.automaticInstallWaiting === "unknown"
+                ? gt`This update is waiting until Swarm Galaxy can confirm it is safe to restart.`
+                : gt`Install a ready update and reopen Swarm Galaxy when this machine is idle.`
+          }
+          control={
+            <Switch
+              aria-label={gt`Auto update when no jobs are running`}
+              checked={updateState.autoUpdateWhenIdle}
+              disabled={isAutoUpdateSettingPending}
+              onCheckedChange={(checked) => {
+                const setPreference = window.desktopBridge?.setAutoUpdateWhenIdle;
+                if (!setPreference) return;
+                setIsAutoUpdateSettingPending(true);
+                void setPreference(checked)
+                  .catch(() =>
+                    toastManager.add({
+                      title: gt`Could not save the update setting`,
+                      type: "error",
+                    }),
+                  )
+                  .finally(() => setIsAutoUpdateSettingPending(false));
+              }}
+            />
+          }
+        />
+      ) : null}
       {hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}
@@ -697,7 +733,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Couldn’t restore theme settings`,
+          title: gt`Couldnâ€™t restore theme settings`,
           description: gt`Try again.`,
         }),
       );
@@ -1333,7 +1369,7 @@ export function GeneralSettingsPanel() {
 export function ChatSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const modifierLabel = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
+  const modifierLabel = isMacPlatform(navigator.platform) ? "âŒ˜" : "Ctrl";
   const sendShortcutOptions = [
     { value: "enter", label: "Enter" },
     {
@@ -2424,7 +2460,7 @@ export function ThreadsSettingsPanel() {
             !hasServerTargets ? (
               <span className="text-sm text-muted-foreground">
                 {configPending ? (
-                  <T>Loading…</T>
+                  <T>Loadingâ€¦</T>
                 ) : (
                   <T>Connect an environment to choose its text generation model.</T>
                 )}

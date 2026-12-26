@@ -49,6 +49,8 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import * as DesktopOwnedWork from "../app/DesktopOwnedWork.ts";
+import { releaseIdleInstall, reserveIdleInstall } from "./DesktopJobAdmission.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
@@ -218,10 +220,22 @@ export const DesktopUpdateSetChannelError = Schema.Union([
 ]);
 export type DesktopUpdateSetChannelError = typeof DesktopUpdateSetChannelError.Type;
 
+export const DesktopIdleUpdateAuthority = Context.Reference<{
+  readonly reserve?: Effect.Effect<
+    | { readonly status: "unknown" | "busy" }
+    | { readonly status: "reserved"; readonly release: Effect.Effect<void> }
+  >;
+}>("@t3tools/desktop/DesktopIdleUpdateAuthority", {
+  defaultValue: () => ({}),
+});
+
 export class DesktopUpdates extends Context.Service<
   DesktopUpdates,
   {
     readonly getState: Effect.Effect<DesktopUpdateState>;
+    readonly setAutoUpdateWhenIdle: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopUpdateState, DesktopAppSettings.DesktopSettingsWriteError>;
     readonly isActionActive: Effect.Effect<boolean>;
     readonly isInstallActive: Effect.Effect<boolean>;
     readonly subscribe: Effect.Effect<
@@ -436,6 +450,102 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const idleAuthority = yield* DesktopIdleUpdateAuthority;
+  const desktopWork = yield* DesktopOwnedWork.DesktopOwnedWork;
+  const admissionDirectory = Option.getOrUndefined(config.updateAdmissionDirectory);
+  const idleReservationPath = environment.path.join(
+    environment.stateDir,
+    "desktop-idle-update-reservation",
+  );
+  const clearSavedReservation = fileSystem
+    .remove(idleReservationPath, { force: true })
+    .pipe(Effect.ignore);
+
+  const idleReservationCodec = Schema.fromJsonString(
+    Schema.Struct({ directory: Schema.String, token: Schema.String }),
+  );
+
+  const recoverIdleAdmission = Effect.gen(function* () {
+    if (admissionDirectory === undefined) return;
+    const saved = yield* fileSystem.readFileString(idleReservationPath).pipe(Effect.option);
+    if (Option.isNone(saved)) return;
+    const reservation = yield* Schema.decodeEffect(idleReservationCodec)(saved.value).pipe(
+      Effect.option,
+    );
+    if (Option.isNone(reservation) || reservation.value.directory !== admissionDirectory) return;
+    const released = yield* Effect.promise(() =>
+      releaseIdleInstall(admissionDirectory, reservation.value.token).then(
+        () => true,
+        () => false,
+      ),
+    );
+    if (released) yield* clearSavedReservation;
+  });
+
+  const reserveIdleUpdate = Effect.fn("DesktopUpdates.reserveIdleUpdate")(function* () {
+    if (admissionDirectory === undefined) return { status: "unknown" as const };
+    const desktopAdmission = yield* desktopWork.reserve;
+    if (Option.isNone(desktopAdmission)) return { status: "busy" as const };
+    let reserved = false;
+    try {
+      const appSettings = yield* desktopSettings.get;
+      const instances = yield* pool.list;
+      const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot);
+      // A bundled server or app-owned SSH connection can own jobs that outlive their board row.
+      if (
+        appSettings.localEnvironmentEnabled ||
+        snapshots.some(
+          (snapshot) =>
+            snapshot.desiredRunning ||
+            snapshot.restartScheduled ||
+            Option.isSome(snapshot.activePid),
+        )
+      )
+        return { status: "unknown" as const };
+      if (sshEnvironment.hasTunnels === undefined || (yield* sshEnvironment.hasTunnels)) {
+        return { status: "unknown" as const };
+      }
+      const machine = yield* Effect.promise(() =>
+        reserveIdleInstall(admissionDirectory, async () => ({
+          status: "idle",
+          release: async () => {},
+        })),
+      );
+      if (machine.status !== "reserved") return machine;
+      const releaseMachine = Effect.promise(() =>
+        machine.release().then(
+          () => true,
+          () => false,
+        ),
+      ).pipe(Effect.flatMap((released) => (released ? clearSavedReservation : Effect.void)));
+      const persisted = yield* Schema.encodeEffect(idleReservationCodec)({
+        directory: admissionDirectory,
+        token: machine.token,
+      }).pipe(
+        Effect.flatMap((receipt) => fileSystem.writeFileString(idleReservationPath, receipt)),
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!persisted) {
+        yield* releaseMachine;
+        return { status: "unknown" as const };
+      }
+      reserved = true;
+      return {
+        status: "reserved" as const,
+        release: releaseMachine.pipe(Effect.ensuring(desktopAdmission.value)),
+      };
+    } finally {
+      if (!reserved) yield* desktopAdmission.value;
+    }
+  }, Effect.uninterruptible);
+  const autoIdleSupported = environment.platform === "win32" || environment.platform === "linux";
+  const automaticInstallEnabled = yield* Ref.make(false);
+  const automaticInstallWaiting = yield* Ref.make<"busy" | "unknown" | undefined>(undefined);
+  const automaticReservation = yield* Ref.make(Effect.void);
+  const releaseAutomaticReservation = Ref.getAndSet(automaticReservation, Effect.void).pipe(
+    Effect.flatten,
+  );
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
@@ -473,7 +583,19 @@ export const make = Effect.gen(function* () {
   const setState = (state: DesktopUpdateState): Effect.Effect<void> =>
     stateMutex
       .withPermits(1)(
-        Ref.set(updateStateRef, state).pipe(Effect.andThen(PubSub.publish(stateChanges, state))),
+        Effect.gen(function* () {
+          const idleOptIn = yield* Ref.get(automaticInstallEnabled);
+          const waiting =
+            state.status === "downloaded" && idleOptIn
+              ? yield* Ref.get(automaticInstallWaiting)
+              : undefined;
+          const next = { ...state };
+          if (autoIdleSupported) next.autoUpdateWhenIdle = idleOptIn;
+          if (waiting === undefined) delete next.automaticInstallWaiting;
+          else next.automaticInstallWaiting = waiting;
+          yield* Ref.set(updateStateRef, next);
+          yield* PubSub.publish(stateChanges, next);
+        }),
       )
       .pipe(Effect.andThen(emitState));
 
@@ -483,7 +605,7 @@ export const make = Effect.gen(function* () {
     Ref.get(updateStateRef).pipe(
       Effect.flatMap((state) => {
         const nextState = f(state);
-        return setState(nextState).pipe(Effect.as(nextState));
+        return setState(nextState).pipe(Effect.andThen(Ref.get(updateStateRef)));
       }),
     );
 
@@ -1060,11 +1182,13 @@ export const make = Effect.gen(function* () {
         concurrency: "unbounded",
         discard: true,
       }).pipe(Effect.exit);
+      yield* releaseAutomaticReservation;
       yield* updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message));
       if (Exit.isFailure(restartExit)) {
         yield* logUpdaterError("Desktop update install recovery could not restart every backend.");
       }
     }).pipe(
+      Effect.ensuring(releaseAutomaticReservation),
       Effect.catchCause(() =>
         logUpdaterError("Desktop update install recovery failed unexpectedly."),
       ),
@@ -1073,7 +1197,7 @@ export const make = Effect.gen(function* () {
   });
 
   let preparingInstall: { error: Option.Option<unknown> } | undefined;
-  const installDownloadedUpdate = (expectedVersion?: string) =>
+  const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
       Effect.gen(function* () {
         const admission = yield* admitAfterCheck(
@@ -1087,6 +1211,7 @@ export const make = Effect.gen(function* () {
               (yield* Ref.get(desktopState.quitting)) ||
               !(yield* Ref.get(updaterConfiguredRef)) ||
               !state.enabled ||
+              (automatic && !(yield* Ref.get(automaticInstallEnabled))) ||
               !hasExpectedDownload
             ) {
               return "refused" as const;
@@ -1280,6 +1405,45 @@ export const make = Effect.gen(function* () {
       failed: result.failed,
       state: yield* Ref.get(updateStateRef),
     };
+  });
+
+  const tryAutomaticInstall = Effect.fn("DesktopUpdates.tryAutomaticInstall")(function* () {
+    if (!(yield* Ref.get(automaticInstallEnabled)) || (yield* Ref.get(desktopState.quitting))) {
+      return;
+    }
+    let state = yield* Ref.get(updateStateRef);
+    if (!state.enabled) return;
+    if (state.status === "available" && state.availableVersion !== previousInstallTarget) {
+      if (yield* networkCost.isMetered()) return;
+      yield* downloadAvailableUpdate("background");
+      state = yield* Ref.get(updateStateRef);
+    }
+    const version = state.downloadedVersion;
+    if (state.status !== "downloaded" || version === null) return;
+    if (
+      version === previousInstallTarget ||
+      Option.contains(yield* Ref.get(notAppliedVersionRef), version)
+    ) {
+      return;
+    }
+    const admission = yield* idleAuthority.reserve ?? reserveIdleUpdate();
+    if (admission.status !== "reserved") {
+      if ((yield* Ref.getAndSet(automaticInstallWaiting, admission.status)) !== admission.status) {
+        yield* updateState((current) => current);
+      }
+      return;
+    }
+    // The installer may have changed, or the user may have switched off while we asked the authority.
+    if (!(yield* Ref.get(automaticInstallEnabled))) {
+      yield* admission.release;
+      return;
+    }
+    yield* Ref.set(automaticReservation, admission.release);
+    yield* Ref.set(automaticInstallWaiting, undefined);
+    const install = yield* installDownloadedUpdate(version, true).pipe(
+      Effect.onInterrupt(() => releaseAutomaticReservation),
+    );
+    if (!install.accepted || install.failed) yield* releaseAutomaticReservation;
   });
 
   // A check can fire before the network is back, as right after a wake. It gets one retry.
@@ -1591,6 +1755,7 @@ export const make = Effect.gen(function* () {
         void Effect.runPromiseWith(context)(effect);
       };
 
+      yield* recoverIdleAdmission;
       const notAppliedInstall = yield* readNotAppliedInstall;
       // During the install grace period the old app may still be running.
       previousInstallTarget = Option.getOrUndefined(notAppliedInstall.version);
@@ -1629,6 +1794,7 @@ export const make = Effect.gen(function* () {
       }
 
       const settings = yield* desktopSettings.get;
+      yield* Ref.set(automaticInstallEnabled, autoIdleSupported && settings.autoUpdateWhenIdle);
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
       yield* Ref.set(
@@ -1726,8 +1892,22 @@ export const make = Effect.gen(function* () {
         runEffect(handleUpdateDownloaded(info));
       });
 
+      if (autoIdleSupported) {
+        yield* Effect.sleep("5 seconds").pipe(
+          Effect.andThen(tryAutomaticInstall()),
+          Effect.forever,
+          Effect.forkScoped,
+        );
+      }
       yield* startUpdatePollers;
     }).pipe(Effect.withSpan("desktop.updates.configure")),
+    setAutoUpdateWhenIdle: Effect.fn("DesktopUpdates.setAutoUpdateWhenIdle")(function* (enabled) {
+      if (!autoIdleSupported) return yield* Ref.get(updateStateRef);
+      yield* desktopSettings.setAutoUpdateWhenIdle(enabled);
+      yield* Ref.set(automaticInstallEnabled, enabled);
+      if (!enabled) yield* Ref.set(automaticInstallWaiting, undefined);
+      return yield* updateState((current) => current);
+    }),
     setChannel: Effect.fn("desktop.updates.setChannel")(function* (
       nextChannel: DesktopUpdateChannel,
       options?: { readonly minimumVersion?: string | undefined },
