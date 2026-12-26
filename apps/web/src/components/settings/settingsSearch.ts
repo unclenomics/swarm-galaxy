@@ -1150,6 +1150,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("about check for updates download install upgrade release")],
   },
   {
+    id: "automatic-idle-updates",
+    title: msg("Auto update when no jobs are running"),
+    to: "/settings/about",
+    searchTerms: [msg("updates automatic idle restart wait for jobs")],
+    desktopOnly: true,
+  },
+  {
     id: "update-track",
     title: msg("Update track"),
     to: "/settings/about",

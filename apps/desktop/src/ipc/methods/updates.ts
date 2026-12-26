@@ -21,6 +21,16 @@ export const getUpdateState = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const setAutoUpdateWhenIdle = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_SET_IDLE_OPT_IN_CHANNEL,
+  payload: Schema.Boolean,
+  result: DesktopUpdateStateSchema,
+  handler: Effect.fn("desktop.ipc.updates.setAutoUpdateWhenIdle")(function* (enabled) {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    return yield* updates.setAutoUpdateWhenIdle(enabled);
+  }),
+});
+
 export const setUpdateChannel = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.UPDATE_SET_CHANNEL_CHANNEL,
   payload: Schema.Struct({

@@ -1,3 +1,8 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The tracker protocol is exercised against the native filesystem.
+import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The tracker protocol is exercised against the native filesystem.
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { DesktopUpdateStateSchema } from "@t3tools/contracts/ipc";
@@ -36,6 +41,112 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
+  it.effect.each(["win32", "linux"] as const)(
+    "holds the real queue fence through install failure and preserves queued work (%s)",
+    (platform) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* Effect.acquireRelease(
+            Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ge262-native-"))),
+            (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+          );
+          const jobs = NodePath.join(root, "jobs");
+          const running = NodePath.join(jobs, "worker");
+          yield* Effect.promise(() => NodeFSP.mkdir(running, { recursive: true }));
+          const harness = makeHarness({
+            platform,
+            backendDesiredRunning: false,
+            localEnvironmentEnabled: false,
+            env: {
+              SWARM_GALAXY_UPDATE_ADMISSION_DIR: root,
+              ...(platform === "linux" ? { APPIMAGE: "/fixture/SwarmGalaxy.AppImage" } : {}),
+            },
+            quitAndInstall: Effect.gen(function* () {
+              assert.lengthOf(
+                yield* Effect.promise(() => NodeFSP.readdir(NodePath.join(root, "installing"))),
+                1,
+              );
+              return yield* new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
+                channel: "latest",
+                isSilent: true,
+                isForceRunAfter: true,
+                cause: new Error("the fixture installer failed"),
+              });
+            }),
+          });
+          yield* Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            yield* updates.setAutoUpdateWhenIdle(true);
+            yield* nextPublishedState(() =>
+              harness.emit("update-downloaded", { version: "1.2.4" }),
+            );
+            const { changes } = yield* updates.subscribe;
+            const waiting = yield* Stream.runHead(
+              Stream.filter(changes, (state) => state.automaticInstallWaiting === "busy"),
+            ).pipe(Effect.forkChild);
+            yield* TestClock.adjust("5 seconds");
+            assert.isTrue(Option.isSome(yield* Fiber.join(waiting)));
+            assert.equal(harness.quitAndInstalls(), 0);
+            yield* Effect.promise(() => NodeFSP.rmdir(running));
+            const failed = yield* Stream.runHead(
+              Stream.filter(changes, (state) => state.errorContext === "install"),
+            ).pipe(Effect.forkChild);
+            yield* TestClock.adjust("5 seconds");
+            assert.isTrue(Option.isSome(yield* Fiber.join(failed)));
+            assert.equal(harness.quitAndInstalls(), 1);
+            assert.notInclude(yield* Effect.promise(() => NodeFSP.readdir(root)), "installing");
+            assert.include(yield* Effect.promise(() => NodeFSP.readdir(root)), "jobs");
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect.each(["win32", "linux"] as const)(
+    "waits until a verified update can reserve job admission (%s)",
+    (platform) => {
+      const harness = makeHarness({
+        platform,
+        ...(platform === "linux" ? { packageType: "deb" } : {}),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const reservation = yield* Ref.make<"busy" | "unknown" | "reserved">("busy");
+          let attempts = 0;
+          const updatesLayer = harness.makeLayer({
+            reserve: Effect.gen(function* () {
+              attempts += 1;
+              const status = yield* Ref.get(reservation);
+              return status === "reserved" ? { status, release: Effect.void } : { status };
+            }),
+          });
+          yield* Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            yield* nextPublishedState(() =>
+              harness.emit("update-downloaded", { version: "1.2.4" }),
+            );
+            yield* TestClock.adjust("5 seconds");
+            assert.equal(attempts, 0);
+            assert.equal(harness.quitAndInstalls(), 0);
+
+            assert.isTrue((yield* updates.setAutoUpdateWhenIdle(true)).autoUpdateWhenIdle);
+            yield* TestClock.adjust("5 seconds");
+            assert.equal((yield* updates.getState).automaticInstallWaiting, "busy");
+            yield* Ref.set(reservation, "unknown");
+            yield* TestClock.adjust("5 seconds");
+            assert.equal((yield* updates.getState).automaticInstallWaiting, "unknown");
+            assert.equal(harness.quitAndInstalls(), 0);
+
+            yield* Ref.set(reservation, "reserved");
+            yield* TestClock.adjust("5 seconds");
+            assert.equal(harness.quitAndInstalls(), 1);
+          }).pipe(Effect.provide(updatesLayer));
+        }),
+      ).pipe(Effect.provide(TestClock.layer()));
+    },
+  );
+
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>

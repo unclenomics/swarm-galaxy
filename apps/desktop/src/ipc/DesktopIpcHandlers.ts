@@ -40,6 +40,7 @@ import {
   getUpdateState,
   installUpdate,
   setUpdateChannel,
+  setAutoUpdateWhenIdle,
 } from "./methods/updates.ts";
 import {
   getAppBranding,
@@ -190,6 +191,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);
   yield* ipc.handle(setUpdateChannel);
+  yield* ipc.handle(setAutoUpdateWhenIdle);
   yield* ipc.handle(downloadUpdate);
   yield* ipc.handle(installUpdate);
   yield* ipc.handle(checkForUpdate);

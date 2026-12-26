@@ -42,6 +42,7 @@ import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/http
 import { manageTailscaleServe } from "@t3tools/tailscale";
 
 import { m } from "../i18n/messages.ts";
+import * as DesktopOwnedWork from "../app/DesktopOwnedWork.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -840,6 +841,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   | Scope.Scope
 > {
   const parentScope = yield* Scope.Scope;
+  const desktopWork = yield* DesktopOwnedWork.DesktopOwnedWork;
   const fileSystem = yield* FileSystem.FileSystem;
   const backendOutputLogFactory = yield* DesktopObservability.DesktopBackendOutputLogFactory;
   const backendOutputLog = yield* backendOutputLogFactory.forInstance(spec.id);
@@ -1268,7 +1270,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
         }),
       ),
     ).pipe(Effect.withSpan("desktop.backendInstance.start", { attributes: { id: spec.id } }));
-  const start = startWith(false);
+  const start = desktopWork.start(startWith(false));
 
   const scheduleRestart = Effect.fn("desktop.backendInstance.scheduleRestart")(function* (
     reason: string,
@@ -1318,7 +1320,9 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 ] as const;
               }),
             ),
-            Effect.flatMap((shouldRestart) => (shouldRestart ? startWith(true) : Effect.void)),
+            Effect.flatMap((shouldRestart) =>
+              shouldRestart ? desktopWork.start(startWith(true)) : Effect.void,
+            ),
             Effect.catchCause((cause) =>
               logInstanceError("desktop backend restart fiber failed", {
                 cause: Cause.pretty(cause),
