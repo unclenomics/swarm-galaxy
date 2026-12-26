@@ -1,6 +1,6 @@
 import type { BrowserWindow, Rectangle, Screen } from "electron";
 import type { GalaxyPlacement } from "../settings/DesktopAppSettings.ts";
-import { GALAXY_DISPLAYS_CHANNEL } from "../ipc/channels.ts";
+import { GALAXY_DISPLAYS_CHANNEL, WINDOW_FULLSCREEN_STATE_CHANNEL } from "../ipc/channels.ts";
 
 type View = GalaxyPlacement["view"];
 type Monitor = { readonly id: number; readonly workArea: Rectangle };
@@ -10,6 +10,22 @@ export function galaxyView(name: string): View | undefined {
   if (name === "sg-workspace-chat" || name.startsWith("sg-workspace-chat-")) return "chat";
   if (name === "sg-workspace-backlog") return "backlog";
   return undefined;
+}
+
+// The main renderer also owns the React content portaled into named pop-outs.
+export function forwardWindowFullscreen(
+  source: BrowserWindow,
+  renderer: BrowserWindow,
+  frameName?: string,
+): void {
+  const send = (fullscreen: boolean) => {
+    if (!renderer.isDestroyed()) {
+      renderer.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, fullscreen, frameName);
+    }
+  };
+  source.on("enter-full-screen", () => send(true));
+  source.on("leave-full-screen", () => send(false));
+  if (source.isFullScreen()) send(true);
 }
 
 export function galaxyScreens(screens: readonly Monitor[]) {

@@ -18,6 +18,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -206,6 +207,7 @@ export interface GalaxyChatDockProps {
   readonly onNewChat: () => void;
   readonly onLeaveDraft: () => void;
   readonly onClose: () => void;
+  readonly popoutName?: string | undefined;
   readonly onDockWindow?: (() => void) | undefined;
   readonly onPopOutWindow?: (() => Promise<boolean>) | undefined;
   /** Optional controlled open state; defaults to true when mounted. */
@@ -228,6 +230,7 @@ export function GalaxyChatDock({
   onNewChat,
   onLeaveDraft,
   onClose,
+  popoutName,
   onDockWindow,
   onPopOutWindow,
   open = true,
@@ -274,6 +277,24 @@ export function GalaxyChatDock({
   const handleSpeakMessage = (text: string) => {
     void speakText(text, { force: true });
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirror native fullscreen into CSS without remounting the chat
+  useEffect(() => {
+    if (!open) return;
+    const aside = asideRef.current;
+    const bridge = window.desktopBridge;
+    if (!aside || !bridge?.onWindowFullscreenStateChange || !/^Win/i.test(navigator.platform)) {
+      return;
+    }
+    const applyFullscreen = (fullscreen: boolean) =>
+      aside.toggleAttribute("data-galaxy-chat-fullscreen", fullscreen);
+    const unsubscribe = bridge.onWindowFullscreenStateChange(applyFullscreen, popoutName);
+    applyFullscreen(popoutName === undefined && bridge.getWindowFullscreenState?.() === true);
+    return () => {
+      unsubscribe();
+      aside.removeAttribute("data-galaxy-chat-fullscreen");
+    };
+  }, [open, popoutName]);
 
   if (!open) return null;
 
