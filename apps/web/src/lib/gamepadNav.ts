@@ -1,5 +1,5 @@
-// Mouse-first Steam Deck controls: right trackpad + left stick move the OS cursor (press/L3 = Left
-// Click; D-pad Right/R3 = Right Click in Steam Input). Handles right-stick hover scrolling, L1/R1
+// Mouse-first Steam Deck controls: right trackpad + left stick move the OS cursor (trackpad press = Left
+// Click; hold L3 for the magnifier; D-pad Right/R3 = Right Click in Steam Input). Handles right-stick hover scrolling, L1/R1
 // tabs, L2/R2 subtabs, and 10 per-tab hotkeys (/galaxy sg-deck-action bridge or T3 shell actions);
 // D-pad focus-ring navigation is intentionally absent.
 import type { AnyRouter } from "@tanstack/react-router";

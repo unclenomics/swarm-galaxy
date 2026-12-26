@@ -11,7 +11,7 @@ Template source: [`docs/steam-deck/controller_neptune_gravity_engine.vdf`](./ste
 | Physical Deck Control     | Steam Input Mode / Source                    | Output Binding                                          | Client Behavior                                                                          |
 | ------------------------- | -------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | **Right Trackpad**        | `right_trackpad` (`absolute_mouse`)          | OS Mouse + Click = `mouse_button LEFT`                  | Move OS mouse cursor; press = **Left Click**                                             |
-| **Left Joystick**         | `joystick` (`joystick_mouse`)                | OS Mouse + L3 = `mouse_button LEFT`                     | Doubles as OS mouse cursor; L3 press = **Left Click**                                    |
+| **Left Joystick**         | `joystick` (`joystick_mouse`)                | OS Mouse + L3 = `xinput_button JOYSTICK_LEFT`           | Move the mouse; hold **L3** to zoom and release to close the lens                        |
 | **Right Joystick**        | `right_joystick` (`joystick_move`)           | Gamepad axes `[2, 3]` + R3 = `mouse_button RIGHT`       | **Always scroll** hovered container (or focused pane fallback); R3 = **Right Click**     |
 | **D-pad Right**           | `dpad` → `dpad_east`                         | `mouse_button RIGHT`                                    | **Right Click** (never triggers focus navigation)                                        |
 | **L1 (LB) / R1 (RB)**     | `switch` → `left_bumper` / `right_bumper`    | `xinput_button shoulder_left/right` (`buttons[4]/[5]`)  | Major tabs prev / next (`tab-prev` / `tab-next`, also accepts `F17` / `F18`)             |
@@ -32,7 +32,7 @@ Template source: [`docs/steam-deck/controller_neptune_gravity_engine.vdf`](./ste
 
 ### Conflict-Free Input Split (Why This VDF Design Works)
 
-- **Mouse & clicks:** Right trackpad (`absolute_mouse`) and left stick (`joystick_mouse`) drive the real OS mouse cursor with Left Click on trackpad click and L3; D-pad Right and R3 send OS Right Click (`mouse_button RIGHT`).
+- **Mouse & clicks:** Right trackpad (`absolute_mouse`) and left stick (`joystick_mouse`) drive the real OS mouse cursor with Left Click on trackpad click; holding L3 opens the zoom lens and releasing closes it; D-pad Right and R3 send OS Right Click (`mouse_button RIGHT`).
 - **Right-stick scroll:** Right stick stays `joystick_move` (XInput axes `[2, 3]`) so `apps/web/src/lib/gamepadNav.ts` provides smooth, frame-paced scrolling over any hovered T3 container (`document.elementFromPoint`) and forwards `scroll` messages to the `/galaxy` iframe when hovering the board.
 - **Rear grips (`L4`–`R5`):** Standard XInput omits rear paddles. Binding `L4`–`R5` to `F13`–`F16` works on both the parent window and the same-origin `/galaxy` iframe without typing into text fields, triggering SteamOS OSK, or hitting Linux XKB's `FK20` (`XF86AudioMicMute`) mapping. `gamepadNav.ts` matches `KeyboardEvent.code` (`"F13"`–`"F16"`) before `KeyboardEvent.key` because Linux XKB maps `FK13`–`FK16` to `XF86Tools`/`XF86Launch5–7`.
 - **No `SHOW_KEYBOARD`:** Zero buttons in `controller_neptune_gravity_engine.vdf` bind `controller_action SHOW_KEYBOARD`.
