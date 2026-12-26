@@ -21,5 +21,8 @@ jobs:
       - name: Check preview isolation and contracts
         working-directory: apps/gravity-saas
         run: |
+          python3 -m venv "$RUNNER_TEMP/gravity-saas"
+          source "$RUNNER_TEMP/gravity-saas/bin/activate"
+          python3 -m pip install -r company/requirements.txt
           python3 -B -m unittest -v
           node --test test_contracts.mjs

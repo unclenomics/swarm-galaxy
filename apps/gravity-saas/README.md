@@ -42,3 +42,7 @@ From this directory run:
 python -B -m unittest -v
 node --test test_contracts.mjs
 ```
+
+Install `company/requirements.txt` in a virtual environment before running the
+Python suite. The [company workspace runbook](company/README.md) covers the
+isolated sign-in preview, automated proof, and Fly.io test setup.

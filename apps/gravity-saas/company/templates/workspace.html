@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ member.name if member else 'Company workspaces' }} · Gravity Engine</title>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/company.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
+  <a class="brand" href="/"><span class="mark" aria-hidden="true">✦</span> Gravity Engine</a>
+  {% if local %}<span class="badge">Local demo</span>{% endif %}
+  {% if user %}
+  <form class="sign-out" method="post" action="/sign-out">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <button>Sign out</button>
+  </form>
+  {% endif %}
+</header>
+{% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
+<div class="layout{% if view != 'company' %} single{% endif %}">
+{% if view == 'company' %}
+  <aside class="rail">
+    <span class="eyeline">{{ member.role | capitalize }}</span>
+    <nav aria-label="Workspace sections">
+      <a href="/">Company switcher</a>
+      <a href="#files">Files</a>
+      {% if member.role == 'owner' %}<a href="#invitations">Invitations</a>{% endif %}
+      <a href="#activity">Activity</a>
+    </nav>
+  </aside>
+{% endif %}
+<main id="main" tabindex="-1">
+{% if error %}<div class="notice" role="alert">{{ error }}</div>{% endif %}
+{% if view == 'signin' %}
+  <div class="page-heading"><h1>Company workspaces</h1><p>Sign in with the email address your company invited.</p></div>
+  <form method="post" action="/sign-in" class="panel form">
+    {{ token() }}
+    <label for="sign-in-email">Work email</label>
+    <input id="sign-in-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+    <button class="primary">Request sign-in code</button>
+  </form>
+{% elif view == 'verify' %}
+  <div class="page-heading"><h1>Enter your code</h1>
+    {% if local %}<p>The demo code for {{ email }} is <strong>024680</strong>.</p>
+    {% else %}<p>If {{ email }} is set up for sign-in, a code will arrive by email.</p>{% endif %}
+  </div>
+  <form method="post" action="/verify" class="panel form">
+    {{ token() }}
+    <label for="code">Sign-in code</label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+    <button class="primary">Sign in</button>
+    <a href="/">Use a different email</a>
+  </form>
+{% elif view == 'home' %}
+  <div class="page-heading"><h1>Your companies</h1><p>Signed in as {{ user.email }}</p></div>
+  <div class="panel-grid companies">
+    <section class="panel">
+      <h2>Workspaces</h2>
+      {% for item in companies %}
+      <a class="workspace-card" href="{{ url_for('workspace', company=item.id) }}"><strong>{{ item.name }}</strong><span>{{ item.role | capitalize }}</span></a>
+      {% else %}<p>You haven’t joined a company yet.</p>{% endfor %}
+    </section>
+    <section class="panel">
+      <h2>Invitations</h2>
+      {% for item in pending %}
+      <form class="workspace-card" method="post" action="{{ url_for('accept', company=item.company, invitation=item.id) }}">
+        {{ token() }}<strong>{{ item.name }}</strong><span>{{ item.role | capitalize }}</span><button class="primary">Accept invitation</button>
+      </form>
+      {% else %}<p>No invitations are waiting for this email.</p>{% endfor %}
+    </section>
+  </div>
+{% elif view == 'company' %}
+  <div class="page-heading"><h1>{{ member.name }}</h1><p>Signed in as {{ user.email }}</p></div>
+  <div class="panel-grid companies">
+    <section class="panel" id="files">
+      <h2>Files</h2>
+      <ul>
+      {% for file in files %}<li><a href="{{ url_for('download', company=company, file_id=file.id) }}">{{ file.name }}</a></li>
+      {% else %}<li>No files uploaded.</li>{% endfor %}
+      </ul>
+      {% if member.role != 'viewer' %}
+      <form method="post" action="{{ url_for('upload', company=company) }}" enctype="multipart/form-data">
+        {{ token() }}<label for="file">Choose a file up to 256 KB</label>
+        <input type="file" id="file" name="file" required><button>Upload file</button>
+      </form>
+      {% endif %}
+    </section>
+    {% if member.role == 'owner' %}
+    <section class="panel" id="invitations">
+      <h2>Invite a teammate</h2>
+      <p>After signing in, teammates can accept from their company list.</p>
+      <form method="post" action="{{ url_for('invitations', company=company) }}">
+        {{ token() }}<label for="invite-email">Teammate’s email</label>
+        <input type="email" id="invite-email" name="email" maxlength="254" required>
+        <label for="role">Workspace role</label>
+        <select id="role" name="role"><option value="viewer">Viewer</option><option value="operator">Operator</option></select>
+        <button class="primary">Create invitation</button>
+      </form>
+      {% if pending %}
+      <ul class="invites" aria-label="Invitation history">
+        {% for item in pending %}
+        <li><strong>{{ item.email }}</strong><span>{{ item.role | capitalize }} · {{ 'Accepted' if item.accepted else ('Expired' if item.expires <= current_time else 'Pending') }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    {% endif %}
+    <section class="panel" id="activity">
+      <h2>Activity</h2>
+      <ul>{% for item in events %}<li>{{ item.message }}</li>{% else %}<li>No activity yet.</li>{% endfor %}</ul>
+    </section>
+    <section class="panel" id="reports">
+      <h2>File counts</h2>
+      {% if member.role != 'viewer' %}
+      <form method="post" action="{{ url_for('queue_job', company=company) }}">
+        {{ token() }}<button>Queue file count</button>
+      </form>
+      {% endif %}
+      <ul>
+      {% for job in jobs %}<li>{{ ('Finished · ' ~ job.file_count ~ ' file(s)') if job.completed else 'Waiting for worker' }}</li>
+      {% else %}<li>No file counts yet.</li>{% endfor %}
+      </ul>
+    </section>
+  </div>
+{% else %}
+  <div class="page-heading"><h1>Workspace unavailable</h1><a href="/">Return to your companies</a></div>
+{% endif %}
+</main>
+</div>
+</body>
+</html>

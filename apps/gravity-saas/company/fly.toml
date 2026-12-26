@@ -1,0 +1,25 @@
+[build]
+  dockerfile = "company/Dockerfile"
+
+[deploy]
+  release_command = "python -m company.app migrate"
+
+[processes]
+  app = "gunicorn --bind=0.0.0.0:8080 --workers=2 'company.app:hosted()'"
+  worker = "python -m company.app worker"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  processes = ["app"]
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "15s"
+  method = "GET"
+  path = "/health"
+
+[http_service.checks.headers]
+  Host = "REPLACE-WITH-TEST-APP.fly.dev"
