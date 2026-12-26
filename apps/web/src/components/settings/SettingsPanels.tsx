@@ -874,6 +874,33 @@ function AutoSettleDaysInput({
   );
 }
 
+function GalaxyCredits() {
+  return (
+    <section data-sg-credits aria-label="Swarm Galaxy">
+      <div>
+        <h2>Swarm Galaxy</h2>
+        <p>
+          <T>Cooked by Uncle Cellphone. A fork of T3 Code.</T>
+        </p>
+      </div>
+      <div data-sg-credit-links>
+        <a
+          href="https://github.com/unclenomics/swarm-galaxy"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <T>Fork on GitHub</T>
+          <span aria-hidden="true">↗</span>
+        </a>
+        <a href="https://slaynville.com/" target="_blank" rel="noopener noreferrer">
+          <T>Slaynville.com</T>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+  );
+}
+
 export function GeneralSettingsPanel() {
   const gt = useGT();
   const m = useMessages();
@@ -889,6 +916,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <GalaxyCredits />
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow
@@ -2799,6 +2827,7 @@ export function AboutSettingsPanel() {
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
+      <GalaxyCredits />
       <SettingsSection id="about" title={gt`App`}>
         {primaryPolicy ? (
           <SettingsRow

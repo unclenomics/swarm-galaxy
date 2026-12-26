@@ -330,6 +330,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       )}
     >
       <SidebarContent className="overflow-x-hidden">
+        <div data-sg-settings-label className="max-md:hidden">
+          <span aria-hidden="true" />
+          Swarm Galaxy
+        </div>
         <SidebarGroup>
           <div className="flex flex-col gap-2">
             <div
