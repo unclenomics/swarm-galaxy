@@ -16,6 +16,10 @@ ASSETS = {
     "/components.js": ("components.js", "text/javascript"),
     "/fixtures.js": ("fixtures.js", "text/javascript"),
     "/styles.css": ("styles.css", "text/css"),
+    "/marketing/screen.js": ("marketing/screen.js", "text/javascript"),
+    "/marketing/atlas.js": ("marketing/atlas.js", "text/javascript"),
+    "/marketing/month.js": ("marketing/month.js", "text/javascript"),
+    "/marketing/marketing.css": ("marketing/marketing.css", "text/css"),
 }
 DEFAULT = {"density": "comfortable"}
 
