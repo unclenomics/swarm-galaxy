@@ -13,6 +13,7 @@ import {
   isThreadTurnActive,
   modelEntryKey,
   parseModelEntryKey,
+  resolveGalaxyDraftModelSelection,
 } from "./GalaxyChatView";
 import {
   deriveThreadStatusKind,
@@ -244,6 +245,29 @@ describe("GalaxyThreadList helpers", () => {
 });
 
 describe("GalaxyChatView model & speed helpers", () => {
+  it("starts drafts with the preferred or last available model and its speed", () => {
+    const instanceId = "codex-default" as ProviderInstanceId;
+    const model = {
+      key: modelEntryKey(instanceId, "available"),
+      instanceId,
+      driver: "codex" as ProviderDriverKind,
+      providerLabel: "Codex",
+      slug: "available",
+      name: "Available",
+      capabilities: null,
+    };
+    const last = { instanceId, model: model.slug, options: [{ id: "effort", value: "high" }] };
+    const preferred = { ...last, options: [{ id: "effort", value: "low" }] };
+    const unavailable = { ...preferred, model: "removed" };
+    expect(resolveGalaxyDraftModelSelection([model], [preferred, last])).toEqual(preferred);
+    expect(resolveGalaxyDraftModelSelection([model], [unavailable, last])).toEqual(last);
+    expect(resolveGalaxyDraftModelSelection([model], [unavailable])).toEqual({
+      instanceId,
+      model: model.slug,
+    });
+    expect(resolveGalaxyDraftModelSelection([], [last])).toBeNull();
+  });
+
   it("builds available model entries from enabled providers, deduplicates, and skips unavailable sub-providers", () => {
     const providers = [
       {

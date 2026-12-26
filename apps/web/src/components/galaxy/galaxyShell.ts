@@ -16,7 +16,7 @@ export interface GalaxyCapabilityEnvironment {
 
 export type IndexGalaxyLandingDecision = "galaxy";
 
-export type GalaxyShellOpenTarget = "chat" | "settings";
+export type GalaxyShellOpenTarget = "chat" | "new-chat" | "settings";
 
 export interface GalaxyShellOpenMessage {
   readonly type: "sg-shell-open";
@@ -67,7 +67,7 @@ export function parseGalaxyShellOpenMessage(data: unknown): GalaxyShellOpenMessa
   if (!data || typeof data !== "object") return null;
   const record = data as Record<string, unknown>;
   if (record.type !== "sg-shell-open") return null;
-  if (record.target !== "chat" && record.target !== "settings") {
+  if (record.target !== "chat" && record.target !== "new-chat" && record.target !== "settings") {
     return null;
   }
   return typeof record.open === "boolean"
@@ -88,6 +88,7 @@ export interface GalaxyShellHandlers {
   readonly chatOpen: boolean;
   readonly setChatOpen: (open: boolean) => void;
   readonly openSettings: () => void;
+  readonly openNewChat: () => void;
 }
 
 /** Dispatches a validated `sg-shell-open` message onto the GE-first shell controls. */
@@ -98,6 +99,9 @@ export function applyGalaxyShellOpenMessage(
   switch (message.target) {
     case "chat":
       handlers.setChatOpen(message.open ?? !handlers.chatOpen);
+      break;
+    case "new-chat":
+      handlers.openNewChat();
       break;
     case "settings":
       handlers.openSettings();
