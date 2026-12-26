@@ -36,6 +36,15 @@ fixture tests with zero configured film routes. There are no outside integration
 
 ## Checks
 
+Build Studio is available under **Four-project example → Build Studio**.
+Workflow edits live in the open screen. The fixture models two Windows builds,
+their package join, an approval, and a simulated upload. Script references and
+versions are labels for review and are never executed.
+
+With Playwright for Python and Chrome installed, run
+`python -B studio/prove.py <gallery-directory>` from this directory to replay
+the walkthrough on a fresh loopback preview and generate the captioned gallery.
+
 From this directory run:
 
 ```sh

@@ -20,6 +20,9 @@ ASSETS = {
     "/marketing/atlas.js": ("marketing/atlas.js", "text/javascript"),
     "/marketing/month.js": ("marketing/month.js", "text/javascript"),
     "/marketing/marketing.css": ("marketing/marketing.css", "text/css"),
+    "/studio/screen.js": ("studio/screen.js", "text/javascript"),
+    "/studio/model.js": ("studio/model.js", "text/javascript"),
+    "/studio/studio.css": ("studio/studio.css", "text/css"),
 }
 DEFAULT = {"density": "comfortable"}
 

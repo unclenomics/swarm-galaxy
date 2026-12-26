@@ -2,6 +2,7 @@ import { registry } from "./contracts.js";
 import { element, heading, panel } from "./components.js";
 import { workspaces } from "./fixtures.js";
 import { marketing } from "./marketing/screen.js";
+import { buildStudio } from "./studio/screen.js";
 
 /** @typedef {import('./contracts.js').Preferences} Preferences */
 /** @typedef {import('./contracts.js').ScreenContext} ScreenContext */
@@ -112,6 +113,7 @@ const extensions = registry([
     actions: [{ id: "save-preference", run: (value) => request("/api/preferences", "PUT", value) }],
   },
   marketing,
+  buildStudio,
 ]);
 
 /** @type {readonly import('./contracts.js').Workspace[]} */
