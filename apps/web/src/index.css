@@ -193,6 +193,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 .wco {
   --native-titlebar-height: env(titlebar-area-height, 0px);
+  --app-shell-height: 100dvh;
   --workspace-topbar-height: max(40px, env(titlebar-area-height, 52px));
   --workspace-controls-top: env(titlebar-area-y, 0px);
   --workspace-controls-left: calc(env(titlebar-area-x, 0px) + var(--workspace-controls-left-inset));
@@ -2003,6 +2004,13 @@ body {
    containment (kept at scale 1 to stop rubber-banding) is released while zoomed. */
 :root[data-pinch-zoomed] :is(#root, #root *) {
   overscroll-behavior: auto;
+}
+
+/* The close-only caption owns a row above the app, including on compact windows. */
+:root:has([data-galaxy-main-caption]) {
+  --galaxy-caption-height: 2.75rem;
+  --native-titlebar-height: var(--galaxy-caption-height);
+  --app-shell-height: calc(100dvh - var(--galaxy-caption-height));
 }
 
 .electron-windows {

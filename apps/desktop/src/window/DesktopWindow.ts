@@ -61,7 +61,7 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as WslImagePaste from "./WslImagePaste.ts";
 import { makeAltMenuTap } from "./AltMenuTap.ts";
-import { watchGalaxyWindows } from "./GalaxyWindows.ts";
+import { galaxyView, watchGalaxyWindows } from "./GalaxyWindows.ts";
 import { watchMacKeyHold } from "./MacKeyHold.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
@@ -613,6 +613,7 @@ export const make = Effect.gen(function* () {
       yield* logWindowWarning("saved main window bounds could not be restored; using defaults");
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
+    const useGalaxyCaption = environment.platform === "win32" || environment.platform === "linux";
     const window = yield* electronWindow.create({
       ...initialBounds,
       minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
@@ -623,7 +624,9 @@ export const make = Effect.gen(function* () {
       backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
       ...iconOption,
       title: environment.displayName,
-      ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
+      ...(useGalaxyCaption
+        ? { titleBarStyle: "hidden" as const }
+        : getWindowTitleBarOptions(shouldUseDarkColors, environment.platform)),
       webPreferences: {
         preload: environment.preloadPath,
         scrollBounce: true,
@@ -939,8 +942,10 @@ export const make = Effect.gen(function* () {
           autoHideMenuBar: true,
           backgroundColor: window.getBackgroundColor(),
           ...iconOption,
-          // The chat draws its own header, like the main window.
-          ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
+          // Galaxy panes share the close-only header; ordinary thread popouts keep their own chrome.
+          ...(useGalaxyCaption && galaxyView(details.frameName)
+            ? { titleBarStyle: "hidden" as const }
+            : getWindowTitleBarOptions(shouldUseDarkColors, environment.platform)),
         },
       };
     });

@@ -190,6 +190,16 @@ export const getPreferredSystemLanguages = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
+export const closeMainWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLOSE_MAIN_WINDOW_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.closeMainWindow")(function* () {
+    const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (Option.isSome(main) && !main.value.isDestroyed()) main.value.close();
+  }),
+});
+
 export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL,
   result: Schema.Boolean,

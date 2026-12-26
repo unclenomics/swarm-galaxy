@@ -6,7 +6,7 @@ type View = GalaxyPlacement["view"];
 type Monitor = { readonly id: number; readonly workArea: Rectangle };
 const order: readonly View[] = ["galaxy", "chat", "backlog"];
 
-function galaxyView(name: string): View | undefined {
+export function galaxyView(name: string): View | undefined {
   if (name === "sg-workspace-chat" || name.startsWith("sg-workspace-chat-")) return "chat";
   if (name === "sg-workspace-backlog") return "backlog";
   return undefined;

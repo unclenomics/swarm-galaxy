@@ -1051,12 +1051,9 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect.each([
-    { platform: "linux" as const, expectedHeight: 52 },
-    { platform: "win32" as const, expectedHeight: 40 },
-  ])(
-    "sets titleBarOverlay height to $expectedHeight on $platform",
-    ({ platform, expectedHeight }) =>
+  it.effect.each([{ platform: "linux" as const }, { platform: "win32" as const }])(
+    "uses the Galaxy caption without native controls on $platform",
+    ({ platform }) =>
       Effect.gen(function* () {
         const fakeWindow = makeFakeBrowserWindow();
         const createdWindowOptions: Array<Electron.BrowserWindowConstructorOptions> = [];
@@ -1074,11 +1071,8 @@ describe("DesktopWindow", () => {
         }).pipe(Effect.provide(layer));
 
         assert.equal(createdWindowOptions.length, 1);
-        const overlay = createdWindowOptions[0]?.titleBarOverlay;
-        assert.isObject(overlay);
-        if (typeof overlay === "object") {
-          assert.equal(overlay.height, expectedHeight);
-        }
+        assert.equal(createdWindowOptions[0]?.titleBarStyle, "hidden");
+        assert.isUndefined(createdWindowOptions[0]?.titleBarOverlay);
       }),
   );
 

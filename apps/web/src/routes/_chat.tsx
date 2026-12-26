@@ -42,7 +42,7 @@ function ChatRouteLayout() {
           <GalaxyPage paused={modalOpen} />
         </div>
       ) : modalOpen ? (
-        <SidebarInset className="h-dvh" />
+        <SidebarInset className="h-(--app-shell-height)" />
       ) : (
         <Outlet />
       )}
