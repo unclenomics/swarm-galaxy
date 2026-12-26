@@ -44,7 +44,6 @@ import {
   SYSTEM_RESUME_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
-  WINDOW_FULLSCREEN_STATE_CHANNEL,
   WINDOW_HIDDEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import {
@@ -61,7 +60,7 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as WslImagePaste from "./WslImagePaste.ts";
 import { makeAltMenuTap } from "./AltMenuTap.ts";
-import { galaxyView, watchGalaxyWindows } from "./GalaxyWindows.ts";
+import { forwardWindowFullscreen, galaxyView, watchGalaxyWindows } from "./GalaxyWindows.ts";
 import { watchMacKeyHold } from "./MacKeyHold.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
@@ -1018,23 +1017,13 @@ export const make = Effect.gen(function* () {
       popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
       if (environment.platform === "darwin") {
         syncMacosWindowButtons(popout);
-        // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.
-        // A pop-out opened from a full screen window starts full screen without an enter event.
-        // The page subscribes in the same task as `window.open`, so this message cannot beat it.
-        if (popout.isFullScreen()) {
-          window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
-        }
-        popout.on("enter-full-screen", () => {
-          if (!window.isDestroyed()) {
-            window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
-          }
-        });
-        popout.on("leave-full-screen", () => {
-          syncMacosWindowButtons(popout);
-          if (!window.isDestroyed()) {
-            window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false, frameName);
-          }
-        });
+        popout.on("leave-full-screen", () => syncMacosWindowButtons(popout));
+      }
+      if (
+        environment.platform === "darwin" ||
+        (environment.platform === "win32" && galaxyView(frameName) === "chat")
+      ) {
+        forwardWindowFullscreen(popout, window, frameName);
       }
       if (environment.platform === "win32") {
         const readPopoutState = makeWindowStateReader(popout, null);
@@ -1197,13 +1186,10 @@ export const make = Effect.gen(function* () {
         if (direction === "left" && history.canGoBack()) history.goBack();
         else if (direction === "right" && history.canGoForward()) history.goForward();
       });
-      window.on("enter-full-screen", () => {
-        window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
-      });
-      window.on("leave-full-screen", () => {
-        syncMacosWindowButtons(window);
-        window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false);
-      });
+      window.on("leave-full-screen", () => syncMacosWindowButtons(window));
+    }
+    if (environment.platform === "darwin" || environment.platform === "win32") {
+      forwardWindowFullscreen(window, window);
     }
 
     let developmentLoadRetryIndex = 0;

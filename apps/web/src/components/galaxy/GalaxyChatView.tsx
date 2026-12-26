@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
+import { observeResize } from "../../lib/observeResize";
 import { cn, newMessageId, newThreadId } from "../../lib/utils";
 import { useAssistantMessageText, useThreadVisibleTurnItems } from "../../state/entities";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
@@ -499,7 +500,8 @@ export function GalaxyChatView({
   const [sending, setSending] = useState(false);
   const [interrupting, setInterrupting] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const lastScrolledKeyRef = useRef<string | null>(null);
+  const messageListRef = useRef<HTMLDivElement | null>(null);
+  const scrollGeometryRef = useRef({ height: 0, viewport: 0 });
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeThreadKey = threadRef ? scopedThreadKey(threadRef) : null;
@@ -552,16 +554,19 @@ export function GalaxyChatView({
     onLatestAssistantText?.(latestAssistantText);
   }, [latestAssistantText, onLatestAssistantText]);
 
-  // Auto-scroll to bottom on new items.
-  const scrollKey = `${activeThreadKey ?? ""}:${turnItems.length}:${isWorking ? 1 : 0}`;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- imperative DOM scroll-to-bottom when thread items update
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the viewport at the end while streamed text grows in place
   useEffect(() => {
-    if (lastScrolledKeyRef.current === scrollKey) return;
-    lastScrolledKeyRef.current = scrollKey;
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [scrollKey]);
+    const scroller = scrollContainerRef.current;
+    const messages = messageListRef.current;
+    if (!scroller || !messages) return;
+    const followLatest = () => {
+      const height = scroller.scrollHeight;
+      scrollGeometryRef.current = { height, viewport: scroller.clientHeight };
+      if (scroller.style.overflowAnchor === "none") scroller.scrollTop = height;
+    };
+    followLatest();
+    return observeResize([scroller, messages], followLatest);
+  }, []);
 
   const startTurn = useOrchestrationCommand(startComposerTurn);
   const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn);
@@ -614,6 +619,11 @@ export function GalaxyChatView({
       return;
     }
 
+    const scroller = scrollContainerRef.current;
+    if (scroller) {
+      scroller.style.overflowAnchor = "none";
+      scroller.scrollTop = scroller.scrollHeight;
+    }
     setSending(true);
     try {
       if (thread) {
@@ -755,31 +765,48 @@ export function GalaxyChatView({
       {/* Messages */}
       <div
         ref={scrollContainerRef}
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-(--bg-well) px-2.5 py-2.5"
+        data-galaxy-chat-scroll=""
+        className="min-h-0 flex-1 overflow-y-auto bg-(--bg-well)"
+        style={{ overflowAnchor: "none" }}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 24;
+          const { height, viewport } = scrollGeometryRef.current;
+          // Let ResizeObserver handle size changes before treating a scroll as reading history.
+          if (atEnd || (el.scrollHeight === height && el.clientHeight === viewport)) {
+            el.style.overflowAnchor = atEnd ? "none" : "auto";
+          }
+        }}
       >
-        {!thread ? (
-          <div className="my-auto mx-2 rounded-xs border border-(--line-default) border-l-2 border-l-(--accent-65) bg-(--bg-surface) px-4 py-4 text-left">
-            <p className="font-(family-name:--ge-font-display) text-xs font-bold tracking-widest uppercase text-(--accent-65)">
-              {gt`New chat`}
-            </p>
-            <p className="mt-1 font-(family-name:--ge-font-ui) text-xs leading-relaxed text-(--ink-muted)">
-              {gt`Pick a model and speed below, then send a message to start a thread.`}
-            </p>
-          </div>
-        ) : turnItems.length === 0 ? (
-          <div className="my-auto px-4 py-8 text-center font-(family-name:--ge-font-mono) text-2xs tracking-wider uppercase text-(--ink-muted)">
-            {isWorking ? gt`Starting turn...` : gt`No messages yet.`}
-          </div>
-        ) : (
-          turnItems.map((projected) => (
-            <TurnItemRow
-              key={`${projected.sourceItemId}:${projected.position}`}
-              threadRef={threadRef!}
-              projected={projected}
-              onSpeakMessage={onSpeakMessage}
-            />
-          ))
-        )}
+        <div
+          ref={messageListRef}
+          data-galaxy-chat-messages=""
+          className="flex min-h-full min-w-0 flex-col gap-2 px-2.5 py-2.5"
+        >
+          {!thread ? (
+            <div className="my-auto mx-2 rounded-xs border border-(--line-default) border-l-2 border-l-(--accent-65) bg-(--bg-surface) px-4 py-4 text-left">
+              <p className="font-(family-name:--ge-font-display) text-xs font-bold tracking-widest uppercase text-(--accent-65)">
+                {gt`New chat`}
+              </p>
+              <p className="mt-1 font-(family-name:--ge-font-ui) text-xs leading-relaxed text-(--ink-muted)">
+                {gt`Pick a model and speed below, then send a message to start a thread.`}
+              </p>
+            </div>
+          ) : turnItems.length === 0 ? (
+            <div className="my-auto px-4 py-8 text-center font-(family-name:--ge-font-mono) text-2xs tracking-wider uppercase text-(--ink-muted)">
+              {isWorking ? gt`Starting turn...` : gt`No messages yet.`}
+            </div>
+          ) : (
+            turnItems.map((projected) => (
+              <TurnItemRow
+                key={`${projected.sourceItemId}:${projected.position}`}
+                threadRef={threadRef!}
+                projected={projected}
+                onSpeakMessage={onSpeakMessage}
+              />
+            ))
+          )}
+        </div>
       </div>
 
       {/* Working status strip */}
@@ -814,9 +841,12 @@ export function GalaxyChatView({
       ) : null}
 
       {/* Compact model + speed + composer deck */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-t border-(--line-strong) bg-(--bg-deck) p-2">
+      <div
+        data-galaxy-chat-composer=""
+        className="flex shrink-0 flex-col gap-1.5 border-t border-(--line-strong) bg-(--bg-deck) p-2"
+      >
         {/* Model & Speed controls */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div data-galaxy-chat-options="" className="flex flex-wrap items-center gap-1.5">
           {availableModels.length > 0 ? (
             <Select value={selectedModelKey} onValueChange={handleModelChange}>
               <SelectTrigger
@@ -933,7 +963,7 @@ export function GalaxyChatView({
         </div>
 
         {/* Message input + Voice + Send / Stop */}
-        <div className="flex items-end gap-1.5">
+        <div data-galaxy-chat-input="" className="flex items-end gap-1.5">
           <textarea
             ref={textareaRef}
             value={prompt}

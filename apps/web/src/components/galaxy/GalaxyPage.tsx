@@ -360,6 +360,7 @@ export function GalaxyPage({ paused = false }: { readonly paused?: boolean } = {
       onLeaveDraft={() => setDraftId((current) => (current === draftId ? null : current))}
       onClose={() => setChatOpen(false)}
       onPopOutWindow={displays.popOutChat}
+      popoutName={displays.chat?.name}
       onDockWindow={
         displays.chat
           ? () => {
