@@ -6,6 +6,10 @@
   <title>{{ member.name if member else 'Company workspaces' }} · Gravity Engine</title>
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/company.css">
+  {% if view == "products" %}
+  <link rel="stylesheet" href="{{ url_for('product_asset', asset='wizard.css') }}">
+  <script type="module" src="{{ url_for('product_asset', asset='wizard.js') }}"></script>
+  {% endif %}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -20,15 +24,21 @@
   {% endif %}
 </header>
 {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
-<div class="layout{% if view != 'company' %} single{% endif %}">
-{% if view == 'company' %}
+<div class="layout{% if view not in ('company', 'products') %} single{% endif %}">
+{% if view in ('company', 'products') %}
   <aside class="rail">
     <span class="eyeline">{{ member.role | capitalize }}</span>
     <nav aria-label="Workspace sections">
       <a href="/">Company switcher</a>
+      {% if view == 'products' %}
+      <a href="{{ url_for('workspace', company=company) }}">{{ member.name }}</a>
+      <a href="{{ url_for('products', company=company) }}" aria-current="page">Product setup</a>
+      {% else %}
+      {% if member.role == 'owner' %}<a href="{{ url_for('products', company=company) }}">Product setup</a>{% endif %}
       <a href="#files">Files</a>
       {% if member.role == 'owner' %}<a href="#invitations">Invitations</a>{% endif %}
       <a href="#activity">Activity</a>
+      {% endif %}
     </nav>
   </aside>
 {% endif %}
@@ -72,6 +82,10 @@
       {% else %}<p>No invitations are waiting for this email.</p>{% endfor %}
     </section>
   </div>
+{% elif view == 'products' %}
+  <div id="product-setup" data-url="{{ url_for('products', company=company) }}"
+       data-csrf="{{ csrf() }}" data-company="{{ member.name }}"></div>
+  <noscript>Enable JavaScript to configure products.</noscript>
 {% elif view == 'company' %}
   <div class="page-heading"><h1>{{ member.name }}</h1><p>Signed in as {{ user.email }}</p></div>
   <div class="panel-grid companies">

@@ -78,3 +78,20 @@ Supabase's [invite-only settings](https://supabase.com/docs/guides/auth/general-
 and Fly's [deployment](https://fly.io/docs/reference/fly-launch/) and
 [managed restore](https://docs.fly.io/flyctl/cmd/fly_mpg_restore/) references
 describe the hosted prerequisites.
+
+## Product setup
+
+Open **Product setup** from the company workspace as an owner. Choose a code
+or media-only template, configure the product, and use **Review** to check it
+before saving. A workspace name groups products in the company. A campaign is
+an optional label on one product. Machine bindings describe checkout paths for
+the named machines. Validation checks settings and reports missing paths without
+accessing machines, repositories, or destinations.
+
+**Export portable settings** downloads a versioned JSON file. The portable
+file carries relationships, kinds and slot counts. It replaces user-entered
+names with generic labels and omits source refs and local bindings. To copy
+to another company, sign in as its owner and import that file. The copy has its
+own record. Re-exporting it before or after filling in private fields yields
+the same portable structure. **Duplicate portable setup** uses the same format
+inside the current company.

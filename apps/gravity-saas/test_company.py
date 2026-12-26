@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,22 @@ from company.store import Database, create_company
 
 DEMO_ORIGIN = "http://127.0.0.1:18766"
 HOSTED_ORIGIN = "https://ge-company-test.fly.dev"
+
+
+def product_fixture():
+    return {
+        "workspace": "Private workspace", "name": "Private product", "campaign": "Private campaign",
+        "kind": "code", "aliases": [{"id": 8, "name": "Private alias"}],
+        "machines": [{"id": 9, "name": "Private machine"}],
+        "repositories": [{"id": 10, "name": "Private repo", "ref": "private/ref", "alias": 8}],
+        "pools": [{"id": 11, "name": "Private pool", "slots": 2}],
+        "destinations": [{"id": 12, "name": "Private destination", "kind": "review"}],
+        "environments": [{
+            "id": 13, "name": "Private environment", "machine": 9, "pool": 11, "destination": 12,
+            "overridePool": 11, "overrideDestination": 12, "overrideRef": "private/override",
+        }],
+        "bindings": [],
+    }
 
 
 class CompanyFlow(unittest.TestCase):
@@ -74,6 +91,64 @@ class CompanyFlow(unittest.TestCase):
         self.assertEqual(self.post(client, path).status_code, 303)
         self.assertEqual(self.post(client, path).status_code, 404)
         return client
+
+    def test_products_and_portable_round_trip(self):
+        a = f"/companies/{self.alder}/products"
+        b = f"/companies/{self.birch}/products"
+        alder = self.onboard("owner@alder.example", self.alder)
+        birch = self.onboard("owner@birch.example", self.birch)
+        self.assertEqual(self.get(alder, a).status_code, 200)
+        self.assertEqual(self.get(birch, a + "/data").status_code, 404)
+        self.assertEqual(self.post(alder, a.replace("/products", "/invitations"), {
+            "email": "vera@alder.example", "role": "viewer",
+        }).status_code, 303)
+        viewer = self.onboard("vera@alder.example", self.alder)
+        self.assertEqual(self.get(viewer, a).status_code, 403)
+
+        def send(client, scope, action, settings=None, **kwargs):
+            return self.post(client, scope + "/data",
+                             dict(action=action, settings=json.dumps(settings), **kwargs))
+
+        data = product_fixture()
+        self.assertEqual(send(viewer, a, "save", data).status_code, 403)
+        self.assertEqual(send(birch, a, "save", data).status_code, 404)
+        invalid_ref = {**data, "repositories": [{**data["repositories"][0], "alias": 999}]}
+        self.assertEqual(send(alder, a, "validate", invalid_ref).status_code, 400)
+        incomplete = send(alder, a, "save", data).json
+        self.assertEqual([issue["step"] for issue in incomplete["issues"]], [2])
+        self.assertEqual(incomplete["revision"], 1)
+
+        data["bindings"] = [{"machine": 9, "alias": 8, "path": "C:/private/checkout"}]
+        saved = send(alder, a, "save", data, id=incomplete["id"], revision=1).json
+        self.assertEqual(saved["revision"], 2)
+        self.assertEqual(saved["issues"], [])
+        self.assertEqual(send(alder, a, "save", data, id=incomplete["id"], revision=1).status_code, 409)
+
+        path = f"/{saved['id']}/export"
+        self.assertEqual(self.get(birch, b + path).status_code, 404)
+        self.assertEqual(self.get(viewer, a + path).status_code, 403)
+        exported = self.get(alder, a + path)
+        self.assertNotIn("private", exported.get_data(as_text=True).lower())
+        self.assertNotIn(self.alder, exported.get_data(as_text=True))
+        bundle = exported.json
+        self.assertEqual(send(birch, b, "import", {**bundle, "version": 2}).status_code, 400)
+        self.assertEqual(send(birch, b, "import", {**bundle, "company": self.alder}).status_code, 400)
+        imported = send(birch, b, "import", bundle).json
+        self.assertNotEqual(imported["id"], saved["id"])
+        self.assertEqual(imported["settings"]["environments"][0]["overridePool"], 1)
+        self.assertEqual([issue["step"] for issue in imported["issues"]], [1, 2])
+        self.assertEqual(self.get(birch, b + f"/{imported['id']}/export").data, exported.data)
+        duplicate = send(alder, a, "duplicate", id=saved["id"]).json
+        self.assertEqual(duplicate["settings"], imported["settings"])
+        self.assertEqual(len(self.get(alder, a + "/data").json), 2)
+        self.assertEqual(len(self.get(birch, b + "/data").json), 1)
+
+        media = {**data, "kind": "media", "repositories": [], "bindings": []}
+        result = send(birch, b, "save", media).json
+        self.assertEqual([issue["step"] for issue in result["issues"]], [2])
+        media["bindings"] = [{"machine": 9, "alias": 8, "path": "/demo/media"}]
+        self.assertEqual(send(birch, b, "validate", media).json["issues"], [])
+
 
     def exercise(self):
         a, b = f"/companies/{self.alder}", f"/companies/{self.birch}"
